@@ -24,6 +24,11 @@ export const product = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     name: varchar("name", { length: 200 }).notNull(),
     description: text("description"),
+    imageUrl: text("image_url"),
+    imageUrls: text("image_urls")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     productionType: productionTypeEnum("production_type").notNull(),
     fulfillmentType: fulfillmentTypeEnum("fulfillment_type")
       .notNull()

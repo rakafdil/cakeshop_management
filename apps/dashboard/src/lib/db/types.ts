@@ -22,7 +22,7 @@ export type User = { id: string; name: string; email: string; password: string; 
 export type Customer = { id: string; name: string; email: string | null; phone: string | null; address: string | null; createdAt: string };
 export type ProductCategory = { id: string; name: string; description: string | null };
 export type Product = {
-  id: string; name: string; description: string | null; productionType: ProductionType; fulfillmentType: FulfillmentType;
+  id: string; name: string; description: string | null; imageUrl?: string | null; imageUrls?: string[]; productionType: ProductionType; fulfillmentType: FulfillmentType;
   marketSegment: MarketSegment; basePrice: number; isActive: boolean; categoryIds: string[]; createdAt: string;
 };
 export type Uom = { id: string; name: string; symbol: string; type: "weight" | "volume" | "count" };

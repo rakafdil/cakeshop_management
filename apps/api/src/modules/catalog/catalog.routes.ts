@@ -31,8 +31,17 @@ import {
   UpdateToolSchema,
   UpdateUomSchema,
 } from "@bakery/shared-schemas";
+import type { CreateProductDto, UpdateProductDto } from "@bakery/shared-schemas";
 import { autoCrud } from "../../lib/crud";
-import { unimplemented } from "../../lib/errors";
+import { badRequest, notFound, unimplemented } from "../../lib/errors";
+import { getProductImage, uploadProductImage } from "../../lib/storage";
+import {
+  createProduct,
+  deleteProduct,
+  getProductDetail,
+  listProducts,
+  updateProduct,
+} from "./product.service";
 import { zValid } from "../../lib/validators";
 import { authenticate, type AppEnv } from "../../middleware/auth";
 import {
@@ -57,25 +66,68 @@ import {
 // - GET list: `{ data: ProductSummary[], pagination }`.
 // - DELETE: 204, relasi ikut terhapus sesuai FK.
 export const productsRoutes = new Hono<AppEnv>();
+
+// Serve gambar produk dari object storage (public read untuk tag <img>)
+productsRoutes.get("/images/*", async (c) => {
+  const prefix = "/api/products/images/";
+  const key = c.req.path.startsWith(prefix) ? c.req.path.slice(prefix.length) : "";
+  if (!key) throw notFound("Gambar tidak ditemukan");
+  const { body, contentType } = await getProductImage(key);
+  return new Response(body, {
+    headers: {
+      "Content-Type": contentType,
+      "Cache-Control": "public, max-age=31536000, immutable",
+    },
+  });
+});
+
 productsRoutes.use("*", authenticate);
-productsRoutes.get("/", zValid("query", ProductListQuerySchema), (c) =>
-  unimplemented("list products belum diimplementasikan"),
-);
-productsRoutes.get("/:id", zValid("param", idParamSchema), (c) =>
-  unimplemented("get product detail belum diimplementasikan"),
-);
-productsRoutes.post("/", zValid("json", CreateProductSchema), (c) =>
-  unimplemented("create product belum diimplementasikan"),
-);
+
+productsRoutes.post("/upload-image", async (c) => {
+  const form = await c.req.formData();
+  const file = form.get("file");
+  if (!(file instanceof File)) {
+    throw badRequest("Field 'file' wajib diisi");
+  }
+  const uploaded = await uploadProductImage(file);
+  return c.json({ data: uploaded }, 201);
+});
+
+productsRoutes.get("/", zValid("query", ProductListQuerySchema), async (c) => {
+  const query = c.req.valid("query" as never) as { page: number; pageSize: number; q?: string };
+  const result = await listProducts(query);
+  return c.json(result);
+});
+
+productsRoutes.get("/:id", zValid("param", idParamSchema), async (c) => {
+  const { id } = c.req.valid("param" as never) as { id: string };
+  const data = await getProductDetail(id);
+  return c.json({ data });
+});
+
+productsRoutes.post("/", zValid("json", CreateProductSchema), async (c) => {
+  const body = c.req.valid("json" as never) as CreateProductDto;
+  const data = await createProduct(body);
+  return c.json({ data }, 201);
+});
+
 productsRoutes.patch(
   "/:id",
   zValid("param", idParamSchema),
   zValid("json", UpdateProductSchema),
-  (c) => unimplemented("update product belum diimplementasikan"),
+  async (c) => {
+    const { id } = c.req.valid("param" as never) as { id: string };
+    const body = c.req.valid("json" as never) as UpdateProductDto;
+    const data = await updateProduct(id, body);
+    return c.json({ data });
+  },
 );
-productsRoutes.delete("/:id", zValid("param", idParamSchema), (c) =>
-  unimplemented("delete product belum diimplementasikan"),
-);
+
+productsRoutes.delete("/:id", zValid("param", idParamSchema), async (c) => {
+  const { id } = c.req.valid("param" as never) as { id: string };
+  await deleteProduct(id);
+  return c.body(null, 204);
+});
 
 export const categoriesRoutes = autoCrud({
   label: "product-categories",

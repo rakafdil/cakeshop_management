@@ -1,0 +1,42 @@
+import { http } from "../api";
+import type {
+  CreateProductDto,
+  ProductCategory,
+  ProductCategoryResponse,
+  ProductDetail,
+  ProductListResponse,
+  ProductResponse,
+  UpdateProductDto,
+} from "@bakery/shared-schemas";
+
+export type UploadedImage = {
+  key: string;
+  url: string;
+};
+
+export const productsApi = {
+  uploadImage: (file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return http
+      .post<{ data: UploadedImage }>("/products/upload-image", formData)
+      .then((r) => r.data.data);
+  },
+  list: (params?: { page?: number; pageSize?: number; q?: string }) =>
+    http.get<ProductListResponse>("/products", { params }).then((r) => r.data),
+  get: (id: string) => http.get<ProductResponse>(`/products/${id}`).then((r) => r.data.data),
+  create: (body: CreateProductDto): Promise<ProductDetail> =>
+    http.post<ProductResponse>("/products", body).then((r) => r.data.data),
+  update: (id: string, body: UpdateProductDto): Promise<ProductDetail> =>
+    http.patch<ProductResponse>(`/products/${id}`, body).then((r) => r.data.data),
+  remove: (id: string) => http.delete(`/products/${id}`).then(() => undefined),
+};
+
+export const productCategoriesApi = {
+  list: (): Promise<ProductCategory[]> =>
+    http
+      .get<{ data: ProductCategory[] }>("/product-categories", { params: { pageSize: 100 } })
+      .then((r) => r.data.data),
+  create: (body: { name: string; description?: string | null }): Promise<ProductCategory> =>
+    http.post<ProductCategoryResponse>("/product-categories", body).then((r) => r.data.data),
+};

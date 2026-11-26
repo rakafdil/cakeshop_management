@@ -42,6 +42,14 @@ const envSchema = z.object({
   SEED_ADMIN_EMAIL: z.string().email().default('admin@cakeshop.local'),
   SEED_ADMIN_PASSWORD: z.string().min(8).default('admin1234'),
   SEED_ADMIN_NAME: z.string().default('Admin Cakeshop'),
+
+  // S3-compatible object storage (optional; required for image upload)
+  AWS_REGION: z.string().optional(),
+  AWS_ENDPOINT_URL_S3: z.string().optional(),
+  AWS_ACCESS_KEY_ID: z.string().optional(),
+  AWS_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_BUCKET_NAME: z.string().default('katalog'),
+  S3_PUBLIC_BASE_URL: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

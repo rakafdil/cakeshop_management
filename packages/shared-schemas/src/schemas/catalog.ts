@@ -253,6 +253,8 @@ export const ProductSummarySchema = ProductSchema.pick({
   id: true,
   name: true,
   description: true,
+  imageUrl: true,
+  imageUrls: true,
   productionType: true,
   fulfillmentType: true,
   marketSegment: true,
@@ -276,6 +278,8 @@ export const CreateProductSchema = createInsertSchema(product, {
   .pick({
     name: true,
     description: true,
+    imageUrl: true,
+    imageUrls: true,
     productionType: true,
     fulfillmentType: true,
     marketSegment: true,
@@ -284,6 +288,7 @@ export const CreateProductSchema = createInsertSchema(product, {
   })
   .extend({
     categoryId: uuidField("Category ID").optional(),
+    categoryIds: z.array(uuidField("Category ID")).optional(),
   });
 
 // PATCH /api/products/:id -> partial; category map diganti hanya bila categoryId dikirim.

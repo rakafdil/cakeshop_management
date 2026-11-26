@@ -76,7 +76,7 @@ export const app = new OpenAPIHono<AppEnv>({
 
 // --- middleware global ---
 app.use("*", logger());
-app.use("*", secureHeaders());
+app.use("*", secureHeaders({ crossOriginResourcePolicy: "cross-origin" }));
 app.use(
   "/api/*",
   cors({

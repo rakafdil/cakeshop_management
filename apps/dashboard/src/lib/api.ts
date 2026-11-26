@@ -21,8 +21,17 @@ export function setCsrfToken(token: string | undefined) {
   else window.sessionStorage.removeItem("ck_csrf");
 }
 
+const rawApiUrl = import.meta.env["VITE_API_URL"]?.trim().replace(/\/+$/, "");
+const apiBaseUrl = rawApiUrl
+  ? rawApiUrl.endsWith("/api")
+    ? rawApiUrl
+    : `${rawApiUrl}/api`
+  : import.meta.env.DEV
+    ? "http://localhost:4000/api"
+    : "/api";
+
 export const http = axios.create({
-  baseURL: import.meta.env["VITE_API_URL"] ?? "/api",
+  baseURL: apiBaseUrl,
   withCredentials: true,
   timeout: 15_000,
   xsrfCookieName: "ck_csrf",
@@ -68,6 +77,18 @@ http.interceptors.response.use(
     return Promise.reject(new ApiError(0, msg));
   },
 );
+
+const apiOrigin = apiBaseUrl.startsWith("http")
+  ? apiBaseUrl.replace(/\/api$/, "")
+  : "";
+
+export function resolveApiAssetUrl(pathOrUrl: string | null | undefined): string | null {
+  if (!pathOrUrl) return null;
+  if (/^https?:\/\//i.test(pathOrUrl) || pathOrUrl.startsWith("data:") || pathOrUrl.startsWith("blob:")) {
+    return pathOrUrl;
+  }
+  return apiOrigin && pathOrUrl.startsWith("/") ? `${apiOrigin}${pathOrUrl}` : pathOrUrl;
+}
 
 /** Helper: langsung kembalikan `data`. */
 export const api = {

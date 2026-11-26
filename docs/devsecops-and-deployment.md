@@ -116,9 +116,17 @@ jobs:
 3. Copy the pooled and direct connection strings for `cakeshop_api` and `cakeshop_web`:
    `postgresql://neondb_owner:PASSWORD@ep-xyz-pooler.us-east-2.aws.neon.tech/cakeshop_api?sslmode=require`
 4. Set `API_DATABASE_URL` (pooled) and `API_DATABASE_URL_DIRECT` (direct) for `apps/api`, and `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct) for `apps/web`.
-5. Apply migrations using Bun:
+5. Apply migrations (and optional initial seed) to Neon using direct/unpooled URLs:
    ```bash
+   # Apply all migrations (API + Web)
    bun run db:migrate
+
+   # Or run individually against target Neon branch (dev/prod):
+   API_DATABASE_URL_DIRECT="<neon-direct-cakeshop_api>" bun --filter @bakery/database db:migrate
+   DATABASE_URL_UNPOOLED="<neon-direct-cakeshop_web>" bun --filter @bakery/web db:migrate
+
+   # Initial seed for API (admin user & default UOMs):
+   API_DATABASE_URL="<neon-pooled-cakeshop_api>" API_DATABASE_URL_DIRECT="<neon-direct-cakeshop_api>" bun --filter @bakery/api seed
    ```
 
 ---
@@ -128,44 +136,74 @@ jobs:
 Hono is built natively for edge runtimes.
 
 #### Option A: Cloudflare Workers (Recommended for Edge Speed)
-1. Install Wrangler CLI:
-   ```bash
-   bun add -d wrangler
-   ```
-2. Create `apps/api/wrangler.jsonc`:
-   ```jsonc
-   {
-     "name": "cakeshop-api",
-     "main": "src/index.ts",
-     "compatibility_date": "2026-09-01",
-     "compatibility_flags": ["nodejs_compat"]
-   }
-   ```
-3. Set your production secrets in Cloudflare:
+1. Config is already defined in `apps/api/wrangler.jsonc` (`compatibility_flags: ["nodejs_compat"]`, `main: "src/index.ts"`).
+2. Set your production secrets in Cloudflare (from `apps/api/`):
    ```bash
    bunx wrangler secret put API_DATABASE_URL
-   bunx wrangler secret put API_DATABASE_URL_DIRECT
    bunx wrangler secret put JWT_SECRET
-   bunx wrangler secret put COOKIE_SECRET
    ```
-4. Deploy with one command:
+   Update `CORS_ORIGIN` in `apps/api/wrangler.jsonc` (or via `wrangler secret put CORS_ORIGIN`) to match your deployed dashboard URL.
+   *(Note: `API_DATABASE_URL_DIRECT` is only needed for CI/local migrations & seeding, not at Worker runtime.)*
+3. Deploy with one command:
    ```bash
-   bunx wrangler deploy
+   bun --filter @bakery/api deploy
    ```
-   *Result: Instant global edge API at `https://cakeshop-api.<your-subdomain>.workers.dev` with 0ms cold starts.*
+   *Result: Instant global edge API at `https://cakeshop-api.<your-subdomain>.workers.dev`.*
 
 ---
 
-### Step 3: Deploy Frontend to Vercel (Next.js)
-1. Sign up at [vercel.com](https://vercel.com) (Hobby Free Tier).
-2. Import your GitHub repository.
-3. Configure the project settings:
+### Step 3: Deploy Dashboard (`apps/dashboard`, TanStack Start) to Cloudflare Workers
+1. `apps/dashboard` uses Vite + TanStack Start + Nitro (`preset: "cloudflare-module"`) in `apps/dashboard/vite.config.ts`.
+2. Config is defined in `apps/dashboard/wrangler.jsonc` (`.output/server/index.mjs` + `.output/public` assets).
+3. Set `VITE_API_URL` during build (e.g., in CI or `.env.production`):
+   ```bash
+   VITE_API_URL="https://cakeshop-api.<your-subdomain>.workers.dev" bun --filter @bakery/dashboard deploy
+   ```
+   *Result: Dashboard UI deployed on Cloudflare Workers at `https://cakeshop-dashboard.<your-subdomain>.workers.dev`.*
+
+---
+
+### Step 4: Deploy Public Catalog (`apps/web`, Next.js) to Vercel (Recommended for Monorepo)
+1. Sign up at [vercel.com](https://vercel.com) (Hobby Free Tier) and import your GitHub repository.
+2. Configure the project settings:
    - **Framework Preset**: Next.js
    - **Root Directory**: `apps/web`
-4. Add Environment Variables:
-   - `NEXT_PUBLIC_API_URL`: `https://cakeshop-api.<your-subdomain>.workers.dev`
-5. Click **Deploy**.
-   *Result: Production frontend with custom domain support and edge CDN at `https://cakeshop.vercel.app`.*
+   - `apps/web/vercel.json` is already configured for this Bun + Turborepo monorepo (`installCommand` & `buildCommand` run from repo root).
+3. Add Environment Variables:
+   - `DATABASE_URL` (Neon pooled URL for `cakeshop_web`)
+   - `AWS_REGION`, `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (S3-compatible media storage)
+   - `NEXT_PUBLIC_API_URL`: `https://cakeshop-api.<your-subdomain>.workers.dev` (if used by client components)
+4. Click **Deploy**.
+   *Result: Public catalog with zero-config Next.js 16 + React Compiler + `sharp` image optimization.*
+
+---
+
+### Step 5: Automated CI/CD with GitHub Actions
+
+Two workflows are configured in `.github/workflows/`:
+- **`.github/workflows/ci.yml`**: Runs on `push` and `pull_request` to `main` (`bun run lint`, `bun run typecheck`, `bun run test`, and `bun --filter @bakery/dashboard build`).
+- **`.github/workflows/deploy.yml`**: Runs on `push` to `main` or manual `workflow_dispatch`:
+  1. `migrate`: Runs `bun --filter @bakery/database db:migrate` and `bun --filter @bakery/web db:migrate` against Neon production.
+  2. `deploy-api`: Deploys `apps/api` to Cloudflare Workers and syncs `API_DATABASE_URL` and `JWT_SECRET`.
+  3. `deploy-dashboard`: Builds `apps/dashboard` with `VITE_API_URL` and deploys to Cloudflare Workers.
+  4. `deploy-web`: Pulls env, builds, and deploys `apps/web` to Vercel (`--prod`).
+
+Configure the following in **GitHub → Settings → Secrets and variables → Actions**:
+
+| Type | Name | Description |
+| --- | --- | --- |
+| **Secret** | `API_DATABASE_URL` | Neon production **pooled** URL for `cakeshop_api` |
+| **Secret** | `API_DATABASE_URL_DIRECT` | Neon production **direct** URL for `cakeshop_api` migrations |
+| **Secret** | `DATABASE_URL_UNPOOLED` | Neon production **direct** URL for `cakeshop_web` migrations |
+| **Secret** | `JWT_SECRET` | Production JWT signing secret (min. 16 chars) |
+| **Secret** | `CLOUDFLARE_API_TOKEN` | Cloudflare API token with Workers edit permissions |
+| **Secret** | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
+| **Secret** | `VERCEL_TOKEN` | Vercel personal/team access token |
+| **Secret** | `VERCEL_ORG_ID` | Vercel organization/team ID |
+| **Secret** | `VERCEL_PROJECT_ID` | Vercel project ID for `apps/web` |
+| **Variable** | `VITE_API_URL` | Deployed API Worker URL (e.g. `https://cakeshop-api.<subdomain>.workers.dev`) |
+
+*(Also ensure `DATABASE_URL` and `AWS_*` storage variables for `apps/web` are configured in the Vercel project environment settings.)*
 
 ---
 

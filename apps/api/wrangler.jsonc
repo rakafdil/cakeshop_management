@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "cakeshop-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-04-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "COOKIE_SECURE": "true",
+    "CORS_ORIGIN": "https://cakeshop-dashboard.your-subdomain.workers.dev,https://cakeshop-web.vercel.app"
+  }
+}

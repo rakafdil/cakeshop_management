@@ -21,7 +21,8 @@ const envSchema = z.object({
     .refine(
       (v) => v.startsWith('postgres://') || v.startsWith('postgresql://'),
       'API_DATABASE_URL_DIRECT must be a PostgreSQL URL',
-    ),
+    )
+    .optional(),
 
   // Auth — JWT disimpan di httpOnly cookie
   JWT_SECRET: z.string().min(16).default('dev-only-secret-change-in-production'),

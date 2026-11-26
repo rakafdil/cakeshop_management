@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint, Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Run tests
+        run: bun run test
+        env:
+          API_DATABASE_URL: ${{ secrets.CI_API_DATABASE_URL || 'postgresql://placeholder:placeholder@localhost:5432/cakeshop_api' }}
+          JWT_SECRET: ${{ secrets.CI_JWT_SECRET || 'ci-test-secret-key-at-least-16-chars' }}
+
+      - name: Build dashboard
+        run: bun --filter @bakery/dashboard build

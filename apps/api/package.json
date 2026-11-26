@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "bun run --hot src/index.ts",
     "start": "bun run src/index.ts",
+    "cf:dev": "bunx wrangler dev",
+    "deploy": "bunx wrangler deploy",
     "seed": "bun run src/scripts/seed.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",

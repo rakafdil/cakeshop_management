@@ -1,29 +1,25 @@
-# Welcome to your Lovable project
+# Cakeshop Dashboard (`@bakery/dashboard`)
 
-This project was built with [Lovable](https://lovable.dev).
-
-## Build with Lovable
-
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+Dashboard operasional Cakeshop Management Platform berbasis TanStack Start, React, dan Tailwind CSS, dengan target deployment Cloudflare Workers (via Nitro).
 
 ## Development
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+```sh
+bun install
+bun --filter @bakery/dashboard dev
+```
+
+## Build & Deploy (Cloudflare Workers)
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+bun --filter @bakery/dashboard build
+bun --filter @bakery/dashboard deploy
 ```
 
 ## Built with
 
-- TanStack Start
+- TanStack Start & TanStack Router
 - TypeScript
-- React
-- Tailwind CSS
+- React 19
+- Tailwind CSS v4
+- Nitro (Cloudflare Workers)

@@ -13,6 +13,10 @@ import { env } from '../config/env';
 async function seed(): Promise<void> {
   console.info('[seed] mulai...');
 
+  if (!env.API_DATABASE_URL_DIRECT) {
+    throw new Error('API_DATABASE_URL_DIRECT is required for seeding');
+  }
+
   const isNeonHost = /(?:\.|-)neon\.tech$/i.test(new URL(env.API_DATABASE_URL_DIRECT).hostname);
   const queryClient = postgres(env.API_DATABASE_URL_DIRECT, {
     ssl: isNeonHost ? 'require' : undefined,

@@ -33,7 +33,7 @@ export function isPortOpen(
 	});
 }
 
-const dbUrl = parseDbUrl(env.DATABASE_URL);
+const dbUrl = parseDbUrl(env.API_DATABASE_URL);
 export const dbReady = await isPortOpen(dbUrl.host, dbUrl.port);
 
 // --- helpers respons & error ---

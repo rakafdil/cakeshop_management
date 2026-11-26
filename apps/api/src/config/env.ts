@@ -9,9 +9,19 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(4000),
   HOST: z.string().default('0.0.0.0'),
 
-  DATABASE_URL: z
+  API_DATABASE_URL: z
     .string()
-    .default('postgres://user:password@localhost:5432/cakeshop'),
+    .refine(
+      (v) => v.startsWith('postgres://') || v.startsWith('postgresql://'),
+      'API_DATABASE_URL must be a PostgreSQL URL',
+    ),
+
+  API_DATABASE_URL_DIRECT: z
+    .string()
+    .refine(
+      (v) => v.startsWith('postgres://') || v.startsWith('postgresql://'),
+      'API_DATABASE_URL_DIRECT must be a PostgreSQL URL',
+    ),
 
   // Auth — JWT disimpan di httpOnly cookie
   JWT_SECRET: z.string().min(16).default('dev-only-secret-change-in-production'),

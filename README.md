@@ -19,7 +19,7 @@ Bakery business management platform (monorepo). Admin dashboard + public order t
 ## Prerequisites
 
 - [Bun](https://bun.sh) >= 1.3
-- Docker (for the local PostgreSQL) or a reachable PostgreSQL 16+
+- [Neon](https://neon.tech) PostgreSQL project with separate `cakeshop_api` and `cakeshop_web` databases (dev/prod; no local database)
 
 ## Quick start
 
@@ -27,8 +27,8 @@ Bakery business management platform (monorepo). Admin dashboard + public order t
 # 1. install dependencies
 bun install
 
-# 2. start PostgreSQL (docker-compose) -> postgres://user:password@localhost:5432/cakeshop
-docker compose up -d db
+# 2. configure Neon env files (.env in apps/api & packages/database, .env.local in apps/web)
+#    see each package's .env.example
 
 # 3. apply migrations + seed an admin user
 bun run db:migrate

@@ -24,15 +24,15 @@
             "cache": false
         },
         "test": {
-            "dependsOn": [
-                "^db:migrate"
-            ],
             "cache": false
         },
         "db:generate": {
             "cache": false
         },
-        "db:migrate": {
+        "@bakery/database#db:migrate": {
+            "cache": false
+        },
+        "@bakery/web#db:migrate": {
             "cache": false
         },
         "db:studio": {

@@ -20,12 +20,11 @@ apps/api/src/tests/
 ## Cara menjalankan
 
 ```bash
-docker compose up -d db        # PostgreSQL
-bun run db:migrate             # aplikasikan migrasi (dijalankan otomatis oleh turbo sebelum `test`)
+bun run db:migrate             # aplikasikan migrasi ke Neon dev sebelum menjalankan test
 bun run test                   # = turbo run test -> bun test di apps/api
 ```
 
-Tanpa DB yang terjangkau, seluruh test bertanda `Dengan DB (PostgreSQL)` di-skip otomatis (TCP probe ke `DATABASE_URL`); test infrastruktur tetap berjalan.
+Tanpa DB yang terjangkau, seluruh test bertanda `Dengan DB (PostgreSQL)` di-skip otomatis (TCP probe ke `API_DATABASE_URL`); test infrastruktur tetap berjalan.
 
 ---
 

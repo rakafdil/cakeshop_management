@@ -19,15 +19,15 @@ PostgreSQL schema + migrations for the Cakeshop Management Platform. This packag
 
 ```bash
 bun run db:generate   # generate a new migration from schema changes
-bun run db:migrate    # apply pending migrations to DATABASE_URL
+bun run db:migrate    # apply pending migrations to API_DATABASE_URL_DIRECT
 bun run db:check      # verify schema <-> migration consistency
 bun run db:studio     # open Drizzle Studio
 ```
 
-Requires `DATABASE_URL` (e.g. in a `.env` file in this package):
+Requires `API_DATABASE_URL_DIRECT` (e.g. in a `.env` file in this package):
 
 ```
-DATABASE_URL=postgres://user:password@localhost:5432/cakeshop
+API_DATABASE_URL_DIRECT=postgresql://user:password@ep-example.region.aws.neon.tech/cakeshop_api?sslmode=require
 ```
 
 The `0001_auto_updated_at` migration is written by hand because Drizzle does not generate triggers. It recreates the `set_updated_at()` function and attaches `BEFORE UPDATE` triggers to every table that carries an `updated_at` column, matching `Cakeshop Management.sql`.

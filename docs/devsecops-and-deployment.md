@@ -74,22 +74,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: 5. Start Test PostgreSQL (Service Container)
-        run: |
-          docker compose up -d db
-          sleep 3
-        env:
-          DATABASE_URL: postgres://user:password@localhost:5432/cakeshop
-
-      - name: 6. Run Database Migrations
+      - name: 5. Run Database Migrations (Neon)
         run: bun run db:migrate
         env:
-          DATABASE_URL: postgres://user:password@localhost:5432/cakeshop
+          API_DATABASE_URL_DIRECT: ${{ secrets.API_DATABASE_URL_DIRECT }}
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
 
-      - name: 7. Run Unit & Integration Tests (SRS Verification)
+      - name: 6. Run Unit & Integration Tests (SRS Verification)
         run: bun run test
         env:
-          DATABASE_URL: postgres://user:password@localhost:5432/cakeshop
+          API_DATABASE_URL: ${{ secrets.API_DATABASE_URL }}
+          API_DATABASE_URL_DIRECT: ${{ secrets.API_DATABASE_URL_DIRECT }}
           JWT_SECRET: test-super-secret-key-that-is-at-least-32-chars-long
           COOKIE_SECRET: test-cookie-secret-that-is-at-least-32-chars
 ```
@@ -118,12 +113,12 @@ jobs:
 ### Step 1: Provision Free Database (Neon PostgreSQL)
 1. Sign up at [neon.tech](https://neon.tech) (Free Tier: 0.5 GB storage, serverless compute).
 2. Create project `cakeshop-production`.
-3. Copy the pooled connection string:
-   `postgresql://neondb_owner:PASSWORD@ep-xyz-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require`
-4. Set `DATABASE_URL` in your deployment environments.
+3. Copy the pooled and direct connection strings for `cakeshop_api` and `cakeshop_web`:
+   `postgresql://neondb_owner:PASSWORD@ep-xyz-pooler.us-east-2.aws.neon.tech/cakeshop_api?sslmode=require`
+4. Set `API_DATABASE_URL` (pooled) and `API_DATABASE_URL_DIRECT` (direct) for `apps/api`, and `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct) for `apps/web`.
 5. Apply migrations using Bun:
    ```bash
-   DATABASE_URL="your-neon-url" bun run db:migrate
+   bun run db:migrate
    ```
 
 ---
@@ -148,7 +143,8 @@ Hono is built natively for edge runtimes.
    ```
 3. Set your production secrets in Cloudflare:
    ```bash
-   bunx wrangler secret put DATABASE_URL
+   bunx wrangler secret put API_DATABASE_URL
+   bunx wrangler secret put API_DATABASE_URL_DIRECT
    bunx wrangler secret put JWT_SECRET
    bunx wrangler secret put COOKIE_SECRET
    ```

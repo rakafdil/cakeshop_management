@@ -1,9 +1,9 @@
 import { http } from "../api";
 import type {
   CreateProductDto,
-  ProductCategory,
+  ProductCategoryDto as ProductCategory,
   ProductCategoryResponse,
-  ProductDetail,
+  ProductDetailDto as ProductDetail,
   ProductListResponse,
   ProductResponse,
   UpdateProductDto,

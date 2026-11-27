@@ -100,7 +100,7 @@ function RecipeForm() {
     if (!Number.isFinite(price) || price <= 0) { toast.error("Harga harus lebih dari 0"); return; }
     setSavingIng(true);
     try {
-      let newId: string;
+      let newId!: string;
       let apiOk = false;
       // Try API first
       try {

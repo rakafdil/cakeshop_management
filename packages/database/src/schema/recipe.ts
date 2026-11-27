@@ -50,6 +50,8 @@ export const ingredient = pgTable('ingredient', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: varchar('name', { length: 150 }).notNull(),
   purchaseUomId: uuid('purchase_uom_id').notNull().references(() => uom.id, { onDelete: 'restrict' }),
+  // + Harga patokan standar untuk kalkulasi HPP/baseline resep
+  standardReferencePrice: decimal('standard_reference_price', { precision: 14, scale: 2 }).notNull().default('0'),
   currentStock: decimal('current_stock', { precision: 14, scale: 3 }).notNull().default('0'),
   minimumStock: decimal('minimum_stock', { precision: 14, scale: 3 }).notNull().default('0'),
   isActive: boolean('is_active').notNull().default(true),
@@ -57,6 +59,7 @@ export const ingredient = pgTable('ingredient', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index('idx_ingredient_low_stock').on(t.currentStock).where(sql`${t.isActive} = true`),
+  check('ck_ingredient_standard_ref_price', sql`${t.standardReferencePrice} >= 0`),
   check('ck_ingredient_current_stock', sql`${t.currentStock} >= 0`),
   check('ck_ingredient_minimum_stock', sql`${t.minimumStock} >= 0`),
 ]);
@@ -66,10 +69,15 @@ export const ingredientPriceHistory = pgTable('ingredient_price_history', {
   ingredientId: uuid('ingredient_id').notNull().references(() => ingredient.id, { onDelete: 'cascade' }),
   price: decimal('price', { precision: 14, scale: 2 }).notNull(),
   previousPrice: decimal('previous_price', { precision: 14, scale: 2 }),
+  // + Harga beli riil, flag promo/voucher, dan pembeda tipe harga
+  actualPurchasePrice: decimal('actual_purchase_price', { precision: 14, scale: 2 }),
+  isDiscounted: boolean('is_discounted').notNull().default(false),
+  priceType: varchar('price_type', { length: 30 }).notNull().default('STANDARD'), // misal: 'STANDARD' | 'ACTUAL'
   changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index('idx_iph_ingredient_date').on(t.ingredientId, t.changedAt.desc()),
   check('ck_iph_price', sql`${t.price} >= 0`),
+  check('ck_iph_actual_purchase_price', sql`${t.actualPurchasePrice} >= 0`),
 ]);
 
 export const recipe = pgTable('recipe', {
@@ -79,6 +87,9 @@ export const recipe = pgTable('recipe', {
   preparationSteps: text('preparation_steps').notNull(),
   difficultyLevel: integer('difficulty_level').notNull(),
   estimatedLaborMinutes: decimal('estimated_labor_minutes', { precision: 10, scale: 2 }).notNull(),
+  // + Biaya dasar (baseline HPP) resep & timestamp pembaruannya
+  baselineCost: decimal('baseline_cost', { precision: 14, scale: 2 }).notNull().default('0'),
+  baselineCostUpdatedAt: timestamp('baseline_cost_updated_at', { withTimezone: true }),
   isComplete: boolean('is_complete').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -87,6 +98,7 @@ export const recipe = pgTable('recipe', {
   uniqueIndex('idx_recipe_product_version').on(t.productId, t.version),
   check('ck_recipe_difficulty_level', sql`${t.difficultyLevel} BETWEEN 1 AND 5`),
   check('ck_recipe_labor_minutes', sql`${t.estimatedLaborMinutes} >= 0`),
+  check('ck_recipe_baseline_cost', sql`${t.baselineCost} >= 0`),
 ]);
 
 export const recipeIngredient = pgTable('recipe_ingredient', {

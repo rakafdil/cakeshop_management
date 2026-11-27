@@ -43,6 +43,13 @@
       "when": 1795699359492,
       "tag": "0005_wooden_silverclaw",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795795528447,
+      "tag": "0006_rainy_the_enforcers",
+      "breakpoints": true
     }
   ]
 }

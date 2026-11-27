@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyStock, canBeComplete, completeProduction, convert, recommendedPrice, screeningReason, setOrderStatus } from "./logic";
+import { applyStock, calculateHppBreakdown, canBeComplete, completeProduction, convert, recipeCost, recommendedPrice, screeningReason, setOrderStatus } from "./logic";
 import { seed } from "./seed";
 
 const fresh = () => structuredClone(seed);
@@ -40,5 +40,38 @@ describe("business rules", () => {
 
   it("pesanan perlu review tidak bisa dikonfirmasi sebelum disetujui", () => {
     expect(() => setOrderStatus(fresh(), "o3", "confirmed", "u-staff")).toThrow();
+  });
+
+  it("calculateHppBreakdown menghasilkan hasil identik dengan recipeCost untuk resep tersimpan", () => {
+    const db = fresh();
+    // resep r1 (Croissant Butter): difficulty 5, labor 180 mnt, 4 bahan, 2 alat
+    const saved = recipeCost(db, "r1");
+    const draft = calculateHppBreakdown(db, {
+      ingredientLines: db.recipeIngredient
+        .filter((ri) => ri.recipeId === "r1")
+        .map((ri) => ({ id: ri.id, ingredientId: ri.ingredientId, quantity: ri.quantity, uomId: ri.uomId, notes: ri.notes })),
+      toolLines: db.recipeTool
+        .filter((rt) => rt.recipeId === "r1")
+        .map((rt) => ({ toolId: rt.toolId, quantity: rt.quantity })),
+      difficultyLevel: 5,
+      estimatedLaborMinutes: 180,
+    });
+    expect(draft.hpp).toBe(saved!.hpp);
+    expect(draft.materialCost).toBeCloseTo(saved!.materialCost);
+    expect(draft.laborCost).toBeCloseTo(saved!.laborCost);
+    expect(draft.toolDepreciation).toBeCloseTo(saved!.toolDepreciation);
+    expect(draft.complexityMultiplier).toBe(saved!.complexityMultiplier);
+  });
+
+  it("calculateHppBreakdown mengembalikan hpp 0 jika tidak ada bahan", () => {
+    const db = fresh();
+    const result = calculateHppBreakdown(db, {
+      ingredientLines: [],
+      toolLines: [],
+      difficultyLevel: 1,
+      estimatedLaborMinutes: 0,
+    });
+    expect(result.hpp).toBe(0);
+    expect(result.materialCost).toBe(0);
   });
 });

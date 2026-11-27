@@ -33,7 +33,7 @@ const apiBaseUrl = rawApiUrl
 export const http = axios.create({
   baseURL: apiBaseUrl,
   withCredentials: true,
-  timeout: 15_000,
+  timeout: 30_000,
   xsrfCookieName: "ck_csrf",
   xsrfHeaderName: "x-csrf-token",
 });

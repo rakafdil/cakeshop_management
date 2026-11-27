@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ImagePlus, Loader2, Plus, Star, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -120,7 +120,7 @@ function ProductForm() {
 
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-  const save = async () => {
+  const save = async (redirectToRecipe = false) => {
     if (!f.name.trim()) { toast.error("Nama wajib diisi"); return; }
     if (!(Number(f.basePrice) >= 0)) { toast.error("Harga tidak valid"); return; }
     if (!(Number(margin) >= 0 && Number(margin) < 100)) { toast.error("Margin harus 0–99%"); return; }
@@ -170,7 +170,11 @@ function ProductForm() {
         else d.pricingRule.push({ id: uid("pru"), productId: pid, targetMarginPercentage: m });
       });
       toast.success("Produk disimpan");
-      nav({ to: "/kitchen", search: { tab: "produk" }, replace: true });
+      if (redirectToRecipe) {
+        nav({ to: "/recipes/form", search: { productId: savedProduct.id }, replace: true });
+      } else {
+        nav({ to: "/kitchen", search: { tab: "produk" }, replace: true });
+      }
     } catch (err) {
       toast.error((err as Error).message || "Gagal menyimpan produk");
     } finally {
@@ -240,9 +244,20 @@ function ProductForm() {
       adminOnly
       title={ex ? "Edit produk" : "Produk baru"}
       bottomBar={
-        <Button className="w-full py-4" disabled={saving || uploadingImage} onClick={save}>
-          {saving ? "Menyimpan..." : "Simpan produk"}
-        </Button>
+        <div className="flex gap-2">
+          {!recipe && (
+            <Button
+              className="flex-1 py-4 bg-secondary text-secondary-foreground hover:bg-secondary/80"
+              disabled={saving || uploadingImage}
+              onClick={() => void save(true)}
+            >
+              {saving ? "Menyimpan..." : "Simpan & Buat Resep"}
+            </Button>
+          )}
+          <Button className={`py-4 ${recipe ? "w-full" : "flex-1"}`} disabled={saving || uploadingImage} onClick={() => void save(false)}>
+            {saving ? "Menyimpan..." : "Simpan produk"}
+          </Button>
+        </div>
       }
     >
       {() => (
@@ -491,6 +506,18 @@ function ProductForm() {
                     />
                   </div>
                 </Field>
+              )}
+              {!recipe && ex && (
+                <div className="flex items-center gap-2 rounded-xl border border-dashed bg-background/60 px-3 py-2.5 text-xs text-muted-foreground">
+                  <span className="flex-1">HPP otomatis dihitung setelah resep dibuat.</span>
+                  <Link
+                    to="/recipes/form"
+                    search={{ productId: ex.id }}
+                    className="shrink-0 font-semibold text-accent hover:underline"
+                  >
+                    Buat resep →
+                  </Link>
+                </div>
               )}
 
               {effectiveHpp != null && effectiveHpp > 0 && rec != null ? (

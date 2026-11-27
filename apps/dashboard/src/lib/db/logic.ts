@@ -25,25 +25,63 @@ export function currentLaborRate(db: Db) {
 
 export const complexityMultiplier = (difficulty: number) => 1 + (difficulty - 1) * 0.1;
 
+export type HppBreakdown = {
+  lines: { id: string; ingredientId: string; quantity: number; uomId: string; notes: string | null; cost: number }[];
+  materialCost: number;
+  laborCost: number;
+  toolDepreciation: number;
+  complexityMultiplier: number;
+  riskBuffer: number;
+  hpp: number;
+};
+
+/**
+ * Pure HPP calculation from raw inputs (works for both saved recipes and draft state).
+ * Used by recipeCost() and by recipes.form.tsx live preview.
+ */
+export function calculateHppBreakdown(
+  db: Db,
+  params: {
+    ingredientLines: { id: string; ingredientId: string; quantity: number; uomId: string; notes: string | null }[];
+    toolLines: { toolId: string; quantity: number }[];
+    difficultyLevel: number;
+    estimatedLaborMinutes: number;
+  },
+): HppBreakdown {
+  const lines = params.ingredientLines
+    .filter((ri) => ri.ingredientId)
+    .map((ri) => {
+      const ing = db.ingredient.find((i) => i.id === ri.ingredientId);
+      if (!ing) return { ...ri, cost: 0 };
+      const qtyInPurchase = (() => {
+        try { return convert(db, ri.quantity, ri.uomId, ing.purchaseUomId); } catch { return 0; }
+      })();
+      return { ...ri, cost: qtyInPurchase * latestPrice(db, ing.id) };
+    });
+  const materialCost = lines.reduce((s, l) => s + l.cost, 0);
+  const laborCost = (params.estimatedLaborMinutes / 60) * currentLaborRate(db);
+  const toolDepreciation = params.toolLines.reduce((s, rt) => {
+    const tool = db.tool.find((x) => x.id === rt.toolId);
+    return s + (tool ? (tool.purchaseCost / tool.usefulLife) * rt.quantity : 0);
+  }, 0);
+  const cm = complexityMultiplier(params.difficultyLevel);
+  const base = (materialCost + laborCost + toolDepreciation) * cm;
+  const riskBuffer = base * db.riskBufferPercentage;
+  return { lines, materialCost, laborCost, toolDepreciation, complexityMultiplier: cm, riskBuffer, hpp: Math.round(base + riskBuffer) };
+}
+
 /** product_cost for a recipe: material + labor + tool depreciation, × complexity, + risk buffer. */
 export function recipeCost(db: Db, recipeId: string) {
   const recipe = db.recipe.find((r) => r.id === recipeId);
   if (!recipe) return null;
-  const lines = db.recipeIngredient.filter((ri) => ri.recipeId === recipeId).map((ri) => {
-    const ing = db.ingredient.find((i) => i.id === ri.ingredientId)!;
-    const qtyInPurchase = convert(db, ri.quantity, ri.uomId, ing.purchaseUomId);
-    return { ...ri, ingredient: ing, qtyInPurchase, cost: qtyInPurchase * latestPrice(db, ing.id) };
+  const ingredientLines = db.recipeIngredient.filter((ri) => ri.recipeId === recipeId);
+  const toolLines = db.recipeTool.filter((rt) => rt.recipeId === recipeId);
+  return calculateHppBreakdown(db, {
+    ingredientLines,
+    toolLines,
+    difficultyLevel: recipe.difficultyLevel,
+    estimatedLaborMinutes: recipe.estimatedLaborMinutes,
   });
-  const materialCost = lines.reduce((s, l) => s + l.cost, 0);
-  const laborCost = (recipe.estimatedLaborMinutes / 60) * currentLaborRate(db);
-  const toolDepreciation = db.recipeTool.filter((rt) => rt.recipeId === recipeId).reduce((s, rt) => {
-    const tool = db.tool.find((x) => x.id === rt.toolId);
-    return s + (tool ? (tool.purchaseCost / tool.usefulLife) * rt.quantity : 0);
-  }, 0);
-  const cm = complexityMultiplier(recipe.difficultyLevel);
-  const base = (materialCost + laborCost + toolDepreciation) * cm;
-  const riskBuffer = base * db.riskBufferPercentage;
-  return { lines, materialCost, laborCost, toolDepreciation, complexityMultiplier: cm, riskBuffer, hpp: Math.round(base + riskBuffer) };
 }
 
 export function activeRecipe(db: Db, productId: string) {

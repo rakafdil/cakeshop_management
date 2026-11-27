@@ -13,10 +13,17 @@ if (!(url.startsWith('postgres://') || url.startsWith('postgresql://'))) {
   throw new Error('API_DATABASE_URL must be a PostgreSQL URL');
 }
 
-const isNeonHost = /(?:\.|-)neon\.tech$/i.test(new URL(url).hostname);
+const hostname = new URL(url).hostname;
+const isNeonHost = /(?:\.|-)neon\.tech$/i.test(hostname);
+const isNeonPooler = /-pooler\./i.test(hostname);
 
 export const queryClient = postgres(url, {
   ssl: isNeonHost ? 'require' : undefined,
+  idle_timeout: 20,
+  max_lifetime: 300,
+  connect_timeout: 15,
+  // Neon transaction pooler (-pooler) tidak mendukung prepared statements dengan aman.
+  prepare: isNeonPooler ? false : undefined,
 });
 
 export const db = drizzle(queryClient, { schema });

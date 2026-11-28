@@ -1,0 +1,159 @@
+import { Link } from "@tanstack/react-router";
+import { Plus, Trash2 } from "lucide-react";
+import { useEffect } from "react";
+import { toast } from "sonner";
+import { Card, SectionTitle, inputCls } from "@/components/app-shell";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import { useIngredients, useUoms } from "@/hooks/use-ingredients";
+import { uid } from "@/lib/db/logic";
+
+export type IngLine = {
+  key: string;
+  ingredientId: string;
+  quantity: string;
+  uomId: string;
+  notes: string;
+};
+
+interface RecipeIngredientsSectionProps {
+  ings: IngLine[];
+  onChange: (next: IngLine[]) => void;
+}
+
+export function RecipeIngredientsSection({ ings, onChange }: RecipeIngredientsSectionProps) {
+  const ingredientsQuery = useIngredients({ pageSize: 100 });
+  const uomsQuery = useUoms();
+
+  const ingredients = ingredientsQuery.data?.data ?? [];
+  const uoms = uomsQuery.data?.data ?? [];
+
+  useEffect(() => {
+    const error = ingredientsQuery.error ?? uomsQuery.error;
+    if (error) {
+      toast.error(error instanceof Error ? error.message : "Gagal memuat daftar bahan");
+    }
+  }, [ingredientsQuery.error, uomsQuery.error]);
+
+  const compatibleUoms = (ingredientId: string) => {
+    const ing = ingredients.find((i) => i.id === ingredientId);
+    const type = uoms.find((u) => u.id === ing?.purchaseUomId)?.type;
+    if (!type) return uoms;
+    return uoms.filter((u) => u.type === type);
+  };
+
+  const addExistingLine = () => {
+    const first = ingredients[0];
+    onChange([
+      ...ings,
+      {
+        key: uid("l"),
+        ingredientId: first?.id ?? "",
+        quantity: "",
+        uomId: compatibleUoms(first?.id ?? "")[0]?.id ?? uoms[0]?.id ?? "g",
+        notes: "",
+      },
+    ]);
+  };
+
+  const updateLine = (key: string, patch: Partial<IngLine>) => {
+    onChange(ings.map((item) => (item.key === key ? { ...item, ...patch } : item)));
+  };
+
+  const ingredientOptions = ingredients.map((i) => {
+    const purchaseUom = uoms.find((u) => u.id === i.purchaseUomId);
+    return {
+      value: i.id,
+      label: i.name,
+      ...(purchaseUom ? { sublabel: `Stok: ${i.currentStock} ${purchaseUom.symbol}` } : {}),
+    };
+  });
+
+  return (
+    <>
+      <SectionTitle
+        action={
+          <div className="flex items-center gap-3">
+            <Link
+              to="/inventory/form"
+              className="flex items-center gap-1 text-sm font-medium text-accent"
+            >
+              <Plus className="h-4 w-4" />
+              Bahan baru
+            </Link>
+            <button
+              type="button"
+              onClick={addExistingLine}
+              disabled={ingredientsQuery.isLoading}
+              className="flex items-center gap-1 text-sm font-medium text-accent disabled:opacity-50"
+            >
+              <Plus className="h-4 w-4" />
+              Bahan
+            </button>
+          </div>
+        }
+      >
+        Bahan
+      </SectionTitle>
+
+      <div className="-mt-2 space-y-2.5">
+        {ings.length === 0 && <p className="text-sm text-muted-foreground">Belum ada bahan.</p>}
+        {ings.map((l) => (
+          <Card key={l.key} className="space-y-2.5 p-3">
+            <div className="flex gap-2">
+              <div className="flex-1">
+                <SearchableSelect
+                  value={l.ingredientId}
+                  options={ingredientOptions}
+                  placeholder={
+                    ingredientsQuery.isLoading ? "Memuat bahan..." : "Cari nama bahan..."
+                  }
+                  emptyText="Bahan tidak ditemukan"
+                  onChange={(nextIngredientId) =>
+                    updateLine(l.key, {
+                      ingredientId: nextIngredientId,
+                      uomId: compatibleUoms(nextIngredientId)[0]?.id ?? l.uomId,
+                    })
+                  }
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => onChange(ings.filter((x) => x.key !== l.key))}
+                className="px-2"
+              >
+                <Trash2 className="h-4 w-4 text-muted-foreground" />
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                placeholder="Jumlah"
+                value={l.quantity}
+                onChange={(e) => updateLine(l.key, { quantity: e.target.value })}
+                className={`${inputCls} flex-1`}
+              />
+              <select
+                value={l.uomId}
+                onChange={(e) => updateLine(l.key, { uomId: e.target.value })}
+                className={`${inputCls} flex-1`}
+              >
+                {compatibleUoms(l.ingredientId).map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.symbol}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <input
+              placeholder="Catatan (opsional)"
+              value={l.notes}
+              onChange={(e) => updateLine(l.key, { notes: e.target.value })}
+              className={inputCls}
+            />
+          </Card>
+        ))}
+      </div>
+    </>
+  );
+}
+  

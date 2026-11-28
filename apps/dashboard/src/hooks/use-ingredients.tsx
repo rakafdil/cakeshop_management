@@ -1,0 +1,105 @@
+import type {
+  CreateIngredientDto,
+  CreateIngredientPriceHistoryInput,
+  UpdateIngredientDto,
+} from "@bakery/shared-schemas";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ListQuery, ingredientsApi, uomsApi } from "@/lib/endpoints/ingredients";
+
+export const uomKeys = {
+  all: ["uoms"] as const,
+};
+
+export const ingredientKeys = {
+  all: ["ingredients"] as const,
+  lists: () => [...ingredientKeys.all, "list"] as const,
+  list: (params: ListQuery) => [...ingredientKeys.lists(), params] as const,
+  details: () => [...ingredientKeys.all, "detail"] as const,
+  detail: (id: string) => [...ingredientKeys.details(), id] as const,
+  priceHistories: (id: string) => [...ingredientKeys.detail(id), "price-history"] as const,
+  priceHistory: (id: string, params: { page?: number; pageSize?: number }) =>
+    [...ingredientKeys.priceHistories(id), params] as const,
+};
+
+export function useUoms() {
+  return useQuery({
+    queryKey: uomKeys.all,
+    queryFn: ({ signal }) => uomsApi.list(signal),
+    staleTime: 1000 * 60 * 30,
+  });
+}
+
+export function useIngredients(params: ListQuery = {}) {
+  return useQuery({
+    queryKey: ingredientKeys.list(params),
+    queryFn: ({ signal }) => ingredientsApi.list(params, signal),
+    staleTime: 1000 * 60 * 2,
+  });
+}
+
+export function useIngredient(id?: string) {
+  return useQuery({
+    queryKey: ingredientKeys.detail(id ?? ""),
+    queryFn: () => ingredientsApi.get(id!),
+    enabled: Boolean(id),
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
+export function useIngredientPriceHistory(
+  id?: string,
+  params: { page?: number; pageSize?: number } = {},
+) {
+  return useQuery({
+    queryKey: ingredientKeys.priceHistory(id ?? "", params),
+    queryFn: ({ signal }) => ingredientsApi.priceHistory(id!, params, signal),
+    enabled: Boolean(id),
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
+export function useCreateIngredient() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateIngredientDto) => ingredientsApi.create(body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ingredientKeys.lists() });
+    },
+  });
+}
+
+export function useUpdateIngredient() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: UpdateIngredientDto }) =>
+      ingredientsApi.update(id, body),
+    onSuccess: (_, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ingredientKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: ingredientKeys.detail(id) });
+    },
+  });
+}
+
+export function useDeleteIngredient() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => ingredientsApi.remove(id),
+    onSuccess: (_, id) => {
+      queryClient.invalidateQueries({ queryKey: ingredientKeys.lists() });
+      queryClient.removeQueries({ queryKey: ingredientKeys.detail(id) });
+    },
+  });
+}
+
+export function useAddIngredientPrice() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: CreateIngredientPriceHistoryInput }) =>
+      ingredientsApi.addPrice(id, body),
+    onSuccess: (_, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ingredientKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: ingredientKeys.detail(id) });
+      queryClient.invalidateQueries({ queryKey: ingredientKeys.priceHistories(id) });
+    },
+  });
+}

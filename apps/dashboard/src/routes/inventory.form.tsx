@@ -8,6 +8,8 @@ import type {
 } from "@/components/inventory/inventory-form.types";
 import { InventoryTypeSwitcher } from "@/components/inventory/InventoryTypeSwitcher";
 import { ToolForm } from "@/components/inventory/ToolForm";
+import { useIngredient } from "@/hooks/use-ingredients";
+import { useTool } from "@/hooks/use-tools";
 
 const FORM_ID = "inventory-entity-form";
 
@@ -24,7 +26,25 @@ function InventoryFormPage() {
   const { id, type } = Route.useSearch();
   const nav = Route.useNavigate();
 
-  const activeType: InventoryItemType = type ?? "ingredient";
+  const shouldDetect = Boolean(id) && !type;
+  const ingredientQuery = useIngredient(shouldDetect ? id : undefined);
+  const ingredientNotFound =
+    ingredientQuery.isError ||
+    (ingredientQuery.error as { response?: { status?: number } } | null)?.response?.status === 404;
+  const toolQuery = useTool(shouldDetect && ingredientNotFound ? id : undefined);
+
+  const detectedType: InventoryItemType | null = !shouldDetect
+    ? null
+    : ingredientQuery.data
+      ? "ingredient"
+      : toolQuery.data
+        ? "tool"
+        : null;
+
+  const detectionFailed = shouldDetect && ingredientQuery.isError && toolQuery.isError;
+  const detecting = shouldDetect && !detectedType && !detectionFailed;
+
+  const activeType: InventoryItemType = type ?? detectedType ?? "ingredient";
   const [status, setStatus] = useState<InventoryFormStatus>({
     loading: false,
     saving: false,
@@ -43,6 +63,14 @@ function InventoryFormPage() {
       ? "Edit peralatan"
       : "Edit bahan baku"
     : "Inventori baru";
+
+  if (detecting) {
+    return (
+      <AppShell back adminOnly title="Memuat inventori...">
+        {() => null}
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell

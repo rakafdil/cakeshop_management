@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChevronRight, Clock, Plus, Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { AppShell, Badge, Button, Card, Chip, Empty, meta } from "@/components/app-shell";
 import {
@@ -15,7 +15,8 @@ import {
 } from "@/lib/db/labels";
 import { activeRecipe, completeProduction, recipeCost } from "@/lib/db/logic";
 import { mutate, useDb } from "@/lib/db/store";
-import { ingredientsApi, uomsApi } from "@/lib/endpoints/ingredients";
+import { useIngredients, useUoms } from "@/hooks/use-ingredients";
+import { useTools } from "@/hooks/use-tools";
 import { useProducts } from "@/hooks/use-products";
 
 type Tab = "produksi" | "resep" | "inventori" | "produk";
@@ -38,6 +39,8 @@ const FILTERS: Record<Tab, { key: string; label: string }[]> = {
   ],
   inventori: [
     { key: "all", label: "Semua" },
+    { key: "ingredient", label: "Bahan" },
+    { key: "tool", label: "Peralatan" },
     { key: "menipis", label: "Stok menipis" },
   ],
   produk: [
@@ -64,20 +67,12 @@ function Kitchen() {
   const nav = Route.useNavigate();
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("all");
-  const [apiIngredients, setApiIngredients] = useState<
-    Awaited<ReturnType<typeof ingredientsApi.list>>["data"]
-  >([]);
-  const [apiUoms, setApiUoms] = useState<Awaited<ReturnType<typeof uomsApi.list>>["data"]>([]);
-  useEffect(() => {
-    Promise.all([ingredientsApi.list({ pageSize: 100 }), uomsApi.list()])
-      .then(([ingredients, uoms]) => {
-        setApiIngredients(ingredients.data);
-        setApiUoms(uoms.data);
-      })
-      .catch((error) =>
-        toast.error(error instanceof Error ? error.message : "Gagal memuat inventori"),
-      );
-  }, []);
+  const ingredientsQuery = useIngredients({ pageSize: 100 });
+  const toolsQuery = useTools({ pageSize: 100 });
+  const uomsQuery = useUoms();
+  const apiIngredients = ingredientsQuery.data?.data ?? [];
+  const apiTools = toolsQuery.data?.data ?? [];
+  const apiUoms = uomsQuery.data?.data ?? [];
   const { products, isLoading: isLoadingProducts } = useProducts({
     pageSize: 100,
     ...(q.trim() ? { q: q.trim() } : {}),
@@ -260,37 +255,46 @@ function Kitchen() {
               </div>
             )}
 
-            {tab === "inventori" && (
-              <div className="mt-4 space-y-2.5">
-                {apiIngredients
-                  .filter((i) => i.isActive)
-                  .filter(
-                    (i) =>
-                      (filter === "all" || Number(i.currentStock) < Number(i.minimumStock)) &&
-                      match(i.name),
-                  )
-                  .map((i) => {
+            {tab === "inventori" && (() => {
+              const showIngredients = filter === "all" || filter === "ingredient" || filter === "menipis";
+              const showTools = filter === "all" || filter === "tool";
+
+              const ingredients = showIngredients
+                ? apiIngredients
+                    .filter((i) => i.isActive)
+                    .filter((i) => (filter !== "menipis" || Number(i.currentStock) < Number(i.minimumStock)) && match(i.name))
+                : [];
+
+              const tools = showTools ? apiTools.filter((t) => match(t.name)) : [];
+
+              if (ingredients.length === 0 && tools.length === 0) {
+                return (
+                  <div className="mt-4">
+                    <Empty>Tidak ada inventori ditemukan.</Empty>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="mt-4 space-y-2.5">
+                  {ingredients.map((i) => {
                     const low = Number(i.currentStock) < Number(i.minimumStock);
                     const pct = Math.min(
                       100,
-                      (Number(i.currentStock) / Math.max(Number(i.minimumStock) * 2.5, 0.001)) *
-                        100,
+                      (Number(i.currentStock) / Math.max(Number(i.minimumStock) * 2.5, 0.001)) * 100,
                     );
                     const unit = apiUoms.find((item) => item.id === i.purchaseUomId)?.symbol ?? "";
                     return (
-                      <Link key={i.id} to="/inventory/$id" params={{ id: i.id }} className="block">
+                      <Link key={`ingredient-${i.id}`} to="/inventory/$id" params={{ id: i.id }} className="block">
                         <Card>
                           <div className="flex justify-between gap-2">
                             <div className="min-w-0">
                               <p className="truncate font-semibold">{i.name}</p>
+                              <p className="text-[11px] text-muted-foreground">Bahan baku</p>
                             </div>
-                            <p
-                              className={`font-display text-lg font-semibold ${low ? "text-destructive" : ""}`}
-                            >
+                            <p className={`font-display text-lg font-semibold ${low ? "text-destructive" : ""}`}>
                               {qtyFmt(Number(i.currentStock))}{" "}
-                              <span className="text-xs font-normal text-muted-foreground">
-                                {unit}
-                              </span>
+                              <span className="text-xs font-normal text-muted-foreground">{unit}</span>
                             </p>
                           </div>
                           <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted">
@@ -306,8 +310,34 @@ function Kitchen() {
                       </Link>
                     );
                   })}
-              </div>
-            )}
+
+                  {tools.map((t) => {
+                    const costPerUse = t.costPerUse != null ? Number(t.costPerUse) : null;
+                    return (
+                      <Link key={`tool-${t.id}`} to="/inventory/$id" params={{ id: t.id }} className="block">
+                        <Card>
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold">{t.name}</p>
+                              <p className="text-[11px] text-muted-foreground">Peralatan</p>
+                            </div>
+                            <div className="text-right">
+                              <p className="font-display text-lg font-semibold">
+                                {costPerUse != null ? rupiah(costPerUse) : "-"}
+                              </p>
+                              <p className="text-[11px] text-muted-foreground">/ pakai</p>
+                            </div>
+                          </div>
+                          <p className="mt-2 text-[11px] text-muted-foreground">
+                            Beli {rupiah(Number(t.purchaseCost))} · {qtyFmt(Number(t.usefulLife))} kali pakai
+                          </p>
+                        </Card>
+                      </Link>
+                    );
+                  })}
+                </div>
+              );
+            })()}
 
             {tab === "produk" && (() => {
               const filteredProducts = products.filter(

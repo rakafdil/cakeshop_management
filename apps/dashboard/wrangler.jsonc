@@ -4,6 +4,10 @@
   "compatibility_date": "2025-04-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": {
-    "enabled": true
-  }
+    "enabled": true,
+  },
+  "vars": {
+    "VITE_API_URL": "https://cakeshop-api.boo-yeah115.workers.dev",
+    "VITE_STORAGE_PUBLIC_URL": "https://br-round-heart-azkshnhh.storage.c-3.ap-southeast-1.aws.neon.tech",
+  },
 }

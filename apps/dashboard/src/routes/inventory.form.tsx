@@ -1,154 +1,104 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { toast } from "sonner";
-import { AppShell, Button, Field, inputCls, meta } from "@/components/app-shell";
-import { ingredientsApi, uomsApi } from "@/lib/endpoints/ingredients";
-import type { UomDto } from "@bakery/shared-schemas";
+import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { AppShell, Button, meta } from "@/components/app-shell";
+import { IngredientForm } from "@/components/inventory/IngredientForm";
+import type {
+  InventoryFormStatus,
+  InventoryItemType,
+} from "@/components/inventory/inventory-form.types";
+import { InventoryTypeSwitcher } from "@/components/inventory/InventoryTypeSwitcher";
+import { ToolForm } from "@/components/inventory/ToolForm";
+import { useIngredient } from "@/hooks/use-ingredients";
+import { useTool } from "@/hooks/use-tools";
+
+const FORM_ID = "inventory-entity-form";
 
 export const Route = createFileRoute("/inventory/form")({
-  validateSearch: (s: Record<string, unknown>): { id?: string } =>
-    typeof s["id"] === "string" ? { id: s["id"] } : {},
-  head: () => meta("Form Bahan Baku — Cakeshop Manager", "Tambah atau ubah bahan baku."),
-  component: IngredientForm,
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { id?: string; type?: InventoryItemType; returnTo?: string } => ({
+    ...(typeof s["id"] === "string" ? { id: s["id"] } : {}),
+    ...(s["type"] === "tool" || s["type"] === "ingredient" ? { type: s["type"] } : {}),
+    ...(typeof s["returnTo"] === "string" ? { returnTo: s["returnTo"] } : {}),
+  }),
+  head: () => meta("Form Inventori — Cakeshop Manager", "Tambah atau ubah bahan baku & peralatan."),
+  component: InventoryFormPage,
 });
 
-function IngredientForm() {
-  const { id } = Route.useSearch();
-  const nav = useNavigate();
-  const [ex, setEx] = useState<Awaited<ReturnType<typeof ingredientsApi.get>>>();
-  const [uoms, setUoms] = useState<UomDto[]>([]);
-  const [name, setName] = useState("");
-  const [uomId, setUomId] = useState("");
-  const [min, setMin] = useState("");
-  const [stock, setStock] = useState("");
-  const [price, setPrice] = useState("");
-  const [active, setActive] = useState(true);
-  const [saving, setSaving] = useState(false);
+function InventoryFormPage() {
+  const { id, type, returnTo } = Route.useSearch();
+  const nav = Route.useNavigate();
 
-  useEffect(() => {
-    Promise.all([uomsApi.list(), id ? ingredientsApi.get(id) : Promise.resolve(undefined)])
-      .then(([uomResponse, ingredient]) => {
-        setUoms(uomResponse.data);
-        if (ingredient) {
-          setEx(ingredient);
-          setName(ingredient.name);
-          setUomId(ingredient.purchaseUomId);
-          setMin(ingredient.minimumStock);
-          setActive(ingredient.isActive);
-        } else if (uomResponse.data[0]) {
-          setUomId(uomResponse.data[0].id);
-        }
-      })
-      .catch((error) => toast.error(error instanceof Error ? error.message : "Gagal memuat bahan"));
-  }, [id]);
+  const shouldDetect = Boolean(id) && !type;
+  const ingredientQuery = useIngredient(shouldDetect ? id : undefined);
+  const ingredientNotFound =
+    ingredientQuery.isError ||
+    (ingredientQuery.error as { response?: { status?: number } } | null)?.response?.status === 404;
+  const toolQuery = useTool(shouldDetect && ingredientNotFound ? id : undefined);
 
-  const save = async () => {
-    if (!name.trim()) {
-      toast.error("Nama wajib diisi");
-      return;
-    }
-    if (!uomId) {
-      toast.error("Satuan beli wajib dipilih");
-      return;
-    }
-    setSaving(true);
-    try {
-      const response = ex
-        ? await ingredientsApi.update(ex.id, {
-            name: name.trim(),
-            purchaseUomId: uomId,
-            minimumStock: min || "0",
-            isActive: active,
-          })
-        : await ingredientsApi.create({
-            name: name.trim(),
-            purchaseUomId: uomId,
-            currentStock: stock || "0",
-            minimumStock: min || "0",
-            isActive: true,
-          });
-      if (price.trim()) {
-        await ingredientsApi.addPrice(response.id, { price: price.trim() });
-      }
-      toast.success("Bahan disimpan");
-      nav({ to: "/inventory/$id", params: { id: response.id }, replace: true });
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Bahan gagal disimpan");
-    } finally {
-      setSaving(false);
-    }
+  const detectedType: InventoryItemType | null = !shouldDetect
+    ? null
+    : ingredientQuery.data
+      ? "ingredient"
+      : toolQuery.data
+        ? "tool"
+        : null;
+
+  const detectionFailed = shouldDetect && ingredientQuery.isError && toolQuery.isError;
+  const detecting = shouldDetect && !detectedType && !detectionFailed;
+
+  const activeType: InventoryItemType = type ?? detectedType ?? "ingredient";
+  const [status, setStatus] = useState<InventoryFormStatus>({
+    loading: false,
+    saving: false,
+  });
+
+  const handleTypeChange = (nextType: InventoryItemType) => {
+    if (nextType === activeType) return;
+    nav({
+      search: (prev) => ({ ...prev, type: nextType }),
+      replace: true,
+    });
   };
+
+  const title = id
+    ? activeType === "tool"
+      ? "Edit peralatan"
+      : "Edit bahan baku"
+    : "Inventori baru";
+
+  if (detecting) {
+    return (
+      <AppShell back adminOnly title="Memuat inventori...">
+        {() => null}
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell
       back
       adminOnly
-      title={ex ? "Edit bahan" : "Bahan baru"}
+      title={title}
       bottomBar={
-        <Button className="w-full py-4" onClick={save} disabled={saving}>
-          {saving ? "Menyimpan..." : "Simpan"}
+        <Button
+          type="submit"
+          form={FORM_ID}
+          className="w-full py-4"
+          disabled={status.saving || status.loading}
+        >
+          {status.saving ? "Menyimpan..." : "Simpan"}
         </Button>
       }
     >
       {() => (
-        <div className="space-y-4">
-          <Field label="Nama bahan">
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className={inputCls}
-              placeholder="cth. Keju Cheddar"
-            />
-          </Field>
-          <Field label="Satuan beli">
-            <select value={uomId} onChange={(e) => setUomId(e.target.value)} className={inputCls}>
-              {uoms.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name} ({u.symbol})
-                </option>
-              ))}
-            </select>
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Harga per satuan">
-              <input
-                type="number"
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                className={inputCls}
-              />
-            </Field>
-            <Field label="Stok minimum">
-              <input
-                type="number"
-                step="any"
-                value={min}
-                onChange={(e) => setMin(e.target.value)}
-                className={inputCls}
-              />
-            </Field>
-          </div>
-          {!ex && (
-            <Field label="Stok awal" hint="Disimpan sebagai stok awal bahan.">
-              <input
-                type="number"
-                step="any"
-                value={stock}
-                onChange={(e) => setStock(e.target.value)}
-                className={inputCls}
-              />
-            </Field>
-          )}
-          {ex && (
-            <label className="flex items-center justify-between rounded-xl border bg-card p-4 text-sm font-medium">
-              Bahan aktif
-              <input
-                type="checkbox"
-                checked={active}
-                onChange={(e) => setActive(e.target.checked)}
-                className="h-5 w-5 accent-[var(--accent)]"
-              />
-            </label>
+        <div className="space-y-4 pb-6">
+          {!id && <InventoryTypeSwitcher value={activeType} onChange={handleTypeChange} />}
+
+          {activeType === "tool" ? (
+            <ToolForm id={id} formId={FORM_ID} returnTo={returnTo} onStatusChange={setStatus} />
+          ) : (
+            <IngredientForm id={id} formId={FORM_ID} returnTo={returnTo} onStatusChange={setStatus} />
           )}
         </div>
       )}

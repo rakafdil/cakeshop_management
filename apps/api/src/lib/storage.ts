@@ -13,6 +13,8 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 let s3Client: S3Client | null = null;
 
+const bucket_name = env.S3_BUCKET_NAME?.trim();
+
 function getS3Client(): S3Client {
   if (s3Client) return s3Client;
 
@@ -53,10 +55,10 @@ export async function uploadProductImage(file: File): Promise<{ key: string; url
 
   const key = `products/${crypto.randomUUID()}.${ext}`;
   const body = new Uint8Array(await file.arrayBuffer());
-
+  console.log('Uploading product image to S3:', { bucket: bucket_name, key, size: body.length, type: file.type });
   await getS3Client().send(
     new PutObjectCommand({
-      Bucket: env.S3_BUCKET_NAME,
+      Bucket: bucket_name,
       Key: key,
       Body: body,
       ContentType: file.type,

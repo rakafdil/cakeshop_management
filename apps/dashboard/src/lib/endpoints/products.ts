@@ -1,4 +1,3 @@
-import { http } from "../api";
 import type {
   CreateProductDto,
   ProductCategoryDto as ProductCategory,
@@ -8,11 +7,32 @@ import type {
   ProductResponse,
   UpdateProductDto,
 } from "@bakery/shared-schemas";
+import { http, resolveApiAssetUrl } from "../api";
 
 export type UploadedImage = {
   key: string;
   url: string;
 };
+
+/**
+ * Mengubah response upload menjadi URL publik bucket object storage.
+ * Jika VITE_STORAGE_PUBLIC_URL diset dan `key` tersedia, URL akan diarahkan langsung ke bucket.
+ */
+export function resolveBucketImageUrl(uploaded: UploadedImage): string {
+  const bucketPublicUrl = (
+    import.meta.env["VITE_STORAGE_PUBLIC_URL"] as string | undefined
+  )?.trim();
+
+  if (bucketPublicUrl && uploaded.key) {
+    return `${bucketPublicUrl.replace(/\/$/, "")}/${uploaded.key.replace(/^\//, "")}`;
+  }
+
+  if (/^https?:\/\//i.test(uploaded.url)) {
+    return uploaded.url;
+  }
+
+  return resolveApiAssetUrl(uploaded.url) ?? uploaded.url;
+}
 
 export const productsApi = {
   uploadImage: (file: File) => {

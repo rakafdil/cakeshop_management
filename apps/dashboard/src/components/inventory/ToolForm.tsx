@@ -5,7 +5,7 @@ import { Card, Field, inputCls } from "@/components/app-shell";
 import { useCreateTool, useTool, useUpdateTool } from "@/hooks/use-tools";
 import { formatThousands, type InventoryFormProps, sanitizeDigits } from "./inventory-form.types";
 
-export function ToolForm({ id, formId, onStatusChange }: InventoryFormProps) {
+export function ToolForm({ id, formId, returnTo, onStatusChange }: InventoryFormProps) {
   const nav = useNavigate();
 
   const [hydratedId, setHydratedId] = useState<string | undefined>(undefined);
@@ -84,7 +84,12 @@ export function ToolForm({ id, formId, onStatusChange }: InventoryFormProps) {
         : await createMutation.mutateAsync(payload);
 
       toast.success("Peralatan disimpan");
-      nav({ to: "/inventory/$id", params: { id: response.id }, replace: true });
+      if (returnTo) {
+        const sep = returnTo.includes("?") ? "&" : "?";
+        nav({ href: `${returnTo}${sep}addedToolId=${encodeURIComponent(response.id)}`, replace: true } as never);
+      } else {
+        nav({ to: "/inventory/$id", params: { id: response.id }, replace: true });
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Peralatan gagal disimpan");
     }

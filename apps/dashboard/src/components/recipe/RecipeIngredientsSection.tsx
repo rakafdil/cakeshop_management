@@ -18,9 +18,10 @@ export type IngLine = {
 interface RecipeIngredientsSectionProps {
   ings: IngLine[];
   onChange: (next: IngLine[]) => void;
+  returnTo?: string;
 }
 
-export function RecipeIngredientsSection({ ings, onChange }: RecipeIngredientsSectionProps) {
+export function RecipeIngredientsSection({ ings, onChange, returnTo }: RecipeIngredientsSectionProps) {
   const ingredientsQuery = useIngredients({ pageSize: 100 });
   const uomsQuery = useUoms();
 
@@ -40,6 +41,19 @@ export function RecipeIngredientsSection({ ings, onChange }: RecipeIngredientsSe
     if (!type) return uoms;
     return uoms.filter((u) => u.type === type);
   };
+
+  useEffect(() => {
+    let changed = false;
+    const next = ings.map((l) => {
+      if (!l.ingredientId) return l;
+      const compat = compatibleUoms(l.ingredientId);
+      if (compat.length === 0) return l;
+      if (compat.some((u) => u.id === l.uomId)) return l;
+      changed = true;
+      return { ...l, uomId: compat[0]!.id };
+    });
+    if (changed) onChange(next);
+  }, [ings, ingredients, uoms, onChange]);
 
   const addExistingLine = () => {
     const first = ingredients[0];
@@ -75,6 +89,7 @@ export function RecipeIngredientsSection({ ings, onChange }: RecipeIngredientsSe
           <div className="flex items-center gap-3">
             <Link
               to="/inventory/form"
+              search={{ type: "ingredient", ...(returnTo ? { returnTo } : {}) }}
               className="flex items-center gap-1 text-sm font-medium text-accent"
             >
               <Plus className="h-4 w-4" />

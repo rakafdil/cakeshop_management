@@ -14,16 +14,19 @@ import { useTool } from "@/hooks/use-tools";
 const FORM_ID = "inventory-entity-form";
 
 export const Route = createFileRoute("/inventory/form")({
-  validateSearch: (s: Record<string, unknown>): { id?: string; type?: InventoryItemType } => ({
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { id?: string; type?: InventoryItemType; returnTo?: string } => ({
     ...(typeof s["id"] === "string" ? { id: s["id"] } : {}),
     ...(s["type"] === "tool" || s["type"] === "ingredient" ? { type: s["type"] } : {}),
+    ...(typeof s["returnTo"] === "string" ? { returnTo: s["returnTo"] } : {}),
   }),
   head: () => meta("Form Inventori — Cakeshop Manager", "Tambah atau ubah bahan baku & peralatan."),
   component: InventoryFormPage,
 });
 
 function InventoryFormPage() {
-  const { id, type } = Route.useSearch();
+  const { id, type, returnTo } = Route.useSearch();
   const nav = Route.useNavigate();
 
   const shouldDetect = Boolean(id) && !type;
@@ -93,9 +96,9 @@ function InventoryFormPage() {
           {!id && <InventoryTypeSwitcher value={activeType} onChange={handleTypeChange} />}
 
           {activeType === "tool" ? (
-            <ToolForm id={id} formId={FORM_ID} onStatusChange={setStatus} />
+            <ToolForm id={id} formId={FORM_ID} returnTo={returnTo} onStatusChange={setStatus} />
           ) : (
-            <IngredientForm id={id} formId={FORM_ID} onStatusChange={setStatus} />
+            <IngredientForm id={id} formId={FORM_ID} returnTo={returnTo} onStatusChange={setStatus} />
           )}
         </div>
       )}

@@ -8,6 +8,7 @@ export type InventoryFormStatus = {
 export type InventoryFormProps = {
   id?: string | undefined;
   formId: string;
+  returnTo?: string | undefined;
   onStatusChange: (status: InventoryFormStatus) => void;
 };
 

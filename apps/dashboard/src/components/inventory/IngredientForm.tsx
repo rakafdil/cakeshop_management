@@ -12,7 +12,7 @@ import {
 } from "@/hooks/use-ingredients";
 import { formatThousands, type InventoryFormProps, sanitizeDigits } from "./inventory-form.types";
 
-export function IngredientForm({ id, formId, onStatusChange }: InventoryFormProps) {
+export function IngredientForm({ id, formId, returnTo, onStatusChange }: InventoryFormProps) {
   const nav = useNavigate();
 
   const [hydratedId, setHydratedId] = useState<string | undefined>(undefined);
@@ -106,7 +106,12 @@ export function IngredientForm({ id, formId, onStatusChange }: InventoryFormProp
       }
 
       toast.success("Bahan disimpan");
-      nav({ to: "/inventory/$id", params: { id: response.id }, replace: true });
+      if (returnTo) {
+        const sep = returnTo.includes("?") ? "&" : "?";
+        nav({ href: `${returnTo}${sep}addedIngredientId=${encodeURIComponent(response.id)}`, replace: true } as never);
+      } else {
+        nav({ to: "/inventory/$id", params: { id: response.id }, replace: true });
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Bahan gagal disimpan");
     }

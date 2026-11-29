@@ -5,12 +5,14 @@ import {
   Home,
   Lock,
   MoreHorizontal,
+  PackagePlus,
   Plus,
   ReceiptText,
+  ShoppingBag,
   Wallet,
   X,
 } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useCurrentUser, useHydrated } from "@/lib/db/store";
 import type { User } from "@/lib/db/types";
 import { Button as NavigationButton } from "@/components/ui/button";
@@ -48,6 +50,7 @@ export function AppShell({
   const user = useCurrentUser();
   const navigate = useNavigate();
   const router = useRouter();
+  const [fabOpen, setFabOpen] = useState(false);
 
   useEffect(() => {
     if (hydrated && !user) navigate({ to: "/login", replace: true });
@@ -63,6 +66,36 @@ export function AppShell({
 
   const tabs = user.role === "admin" ? adminTabs : staffTabs;
   const blocked = adminOnly && user.role !== "admin";
+  const fabOptions =
+    user.role === "admin"
+      ? [
+          {
+            to: "/orders/new" as const,
+            search: {} as const,
+            label: "Pesanan baru",
+            icon: ReceiptText,
+          },
+          {
+            to: "/products/form" as const,
+            search: {} as const,
+            label: "Produk baru",
+            icon: ShoppingBag,
+          },
+          {
+            to: "/inventory/form" as const,
+            search: {} as const,
+            label: "Inventori baru",
+            icon: PackagePlus,
+          },
+        ]
+      : [
+          {
+            to: "/orders/new" as const,
+            search: {} as const,
+            label: "Pesanan baru",
+            icon: ReceiptText,
+          },
+        ];
 
   return (
     <div
@@ -114,16 +147,38 @@ export function AppShell({
 
       {!back && !bottomBar && (
         <>
-          {fab && (
-            <div className="pointer-events-none fixed bottom-20 left-1/2 z-30 w-full max-w-md -translate-x-1/2 px-5">
+          {fab && fabOptions.length > 0 && (
+            <div className="fixed bottom-20 left-1/2 z-30 w-full max-w-md -translate-x-1/2 px-5">
+              {fabOpen && (
+                <>
+                  <button
+                    aria-label="Tutup menu tambah"
+                    className="fixed inset-0 z-[-1]"
+                    onClick={() => setFabOpen(false)}
+                  />
+                  <div className="pointer-events-auto ml-auto mb-3 w-52 overflow-hidden rounded-2xl border bg-card shadow-lg">
+                    {fabOptions.map((opt, i) => (
+                      <Link
+                        key={opt.to}
+                        to={opt.to}
+                        search={opt.search}
+                        onClick={() => setFabOpen(false)}
+                        className={`flex items-center gap-3 px-4 py-3 text-sm font-medium hover:bg-muted ${i > 0 ? "border-t" : ""}`}
+                      >
+                        <opt.icon className="h-4 w-4 text-accent" />
+                        {opt.label}
+                      </Link>
+                    ))}
+                  </div>
+                </>
+              )}
               <NavigationButton
-                asChild
                 size="icon"
+                aria-label={fabOpen ? "Tutup menu tambah" : "Tambah"}
                 className="pointer-events-auto ml-auto flex h-14 w-14 rounded-full bg-accent text-accent-foreground shadow-lg hover:bg-accent/90"
+                onClick={() => setFabOpen((v) => !v)}
               >
-                <Link to="/orders/new" aria-label="Pesanan baru">
-                  <Plus className="h-6 w-6" />
-                </Link>
+                <Plus className={`h-6 w-6 transition-transform ${fabOpen ? "rotate-45" : ""}`} />
               </NavigationButton>
             </div>
           )}

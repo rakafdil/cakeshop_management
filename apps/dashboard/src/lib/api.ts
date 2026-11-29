@@ -36,6 +36,7 @@ export const http = axios.create({
   timeout: 30_000,
   xsrfCookieName: "ck_csrf",
   xsrfHeaderName: "x-csrf-token",
+  adapter: "fetch",
 });
 
 http.interceptors.request.use((config) => {

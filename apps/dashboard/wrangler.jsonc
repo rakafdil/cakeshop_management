@@ -1,13 +1,25 @@
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "cakeshop-dashboard",
+  "main": ".output/server/index.mjs",
   "compatibility_date": "2025-04-01",
   "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "binding": "ASSETS",
+    "directory": ".output/public"
+  },
+  "no_bundle": true,
+  "rules": [
+    {
+      "type": "ESModule",
+      "globs": ["**/*.mjs", "**/*.js"]
+    }
+  ],
   "observability": {
-    "enabled": true,
+    "enabled": true
   },
   "vars": {
     "VITE_API_URL": "https://cakeshop-api.boo-yeah115.workers.dev",
-    "VITE_STORAGE_PUBLIC_URL": "https://br-round-heart-azkshnhh.storage.c-3.ap-southeast-1.aws.neon.tech",
-  },
+    "VITE_STORAGE_PUBLIC_URL": "https://br-round-heart-azkshnhh.storage.c-3.ap-southeast-1.aws.neon.tech"
+  }
 }

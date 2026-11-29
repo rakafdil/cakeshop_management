@@ -9,6 +9,6 @@
   },
   "vars": {
     "COOKIE_SECURE": "true",
-    "CORS_ORIGIN": "https://cakeshop-dashboard.your-subdomain.workers.dev,https://cakeshop-web.vercel.app"
-  }
+    "CORS_ORIGIN": "https://cakeshop-dashboard.boo-yeah115.workers.dev,https://cakeshop-web.vercel.app"
+  },
 }

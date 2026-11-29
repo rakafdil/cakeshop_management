@@ -317,8 +317,7 @@ function ProductForm() {
 
   const productRecord = existingProduct as Record<string, unknown> | null;
   const activeRecipeSummary = productRecord?.["activeRecipe"] as
-    | { version?: number; hpp?: number }
-    | undefined;
+    { version?: number; hpp?: number } | undefined;
   const basePriceNumber = Number(existingProduct?.basePrice ?? 0);
 
   return (
@@ -332,18 +331,20 @@ function ProductForm() {
             <Button
               className="flex-1 bg-secondary py-4 text-secondary-foreground hover:bg-secondary/80"
               disabled={isBusy}
-              onClick={() => void handleSave(false)}
+              onClick={() => {
+                void handleSave(false);
+                void handleResetDraft();
+              }}
             >
-              {isUploadingImages
-                ? "Mengupload..."
-                : isSaving
-                  ? "Menyimpan..."
-                  : "Simpan Draft"}
+              {isUploadingImages ? "Mengupload..." : isSaving ? "Menyimpan..." : "Simpan Draft"}
             </Button>
             <Button
               className="flex-[1.4] py-4"
               disabled={isBusy}
-              onClick={() => void handleSave(true)}
+              onClick={() => {
+                void handleSave(true);
+                void handleResetDraft();
+              }}
             >
               {isUploadingImages
                 ? "Mengupload..."
@@ -354,11 +355,7 @@ function ProductForm() {
           </div>
         ) : (
           <Button className="w-full py-4" disabled={isBusy} onClick={() => void handleSave(false)}>
-            {isUploadingImages
-              ? "Mengupload..."
-              : isSaving
-                ? "Menyimpan..."
-                : "Simpan perubahan"}
+            {isUploadingImages ? "Mengupload..." : isSaving ? "Menyimpan..." : "Simpan perubahan"}
           </Button>
         )
       }

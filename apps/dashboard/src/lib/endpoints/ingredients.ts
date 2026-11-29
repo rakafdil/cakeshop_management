@@ -1,9 +1,14 @@
 // src/lib/endpoints/ingredients.ts
 import { http } from "../api";
 import type {
-  IngredientListResponse, IngredientResponse, CreateIngredientDto, UpdateIngredientDto,
-  IngredientPriceHistoryListResponse, IngredientPriceHistoryResponse,
-  CreateIngredientPriceHistoryInput, UomListResponse,
+  IngredientListResponse,
+  IngredientResponse,
+  CreateIngredientDto,
+  UpdateIngredientDto,
+  IngredientPriceHistoryListResponse,
+  IngredientPriceHistoryResponse,
+  CreateIngredientPriceHistoryInput,
+  UomListResponse,
 } from "@bakery/shared-schemas";
 
 export type ListQuery = { page?: number; pageSize?: number; q?: string };
@@ -27,7 +32,9 @@ export const ingredientsApi = {
       )
       .then((r) => r.data),
   addPrice: (id: string, body: CreateIngredientPriceHistoryInput) =>
-    http.post<IngredientPriceHistoryResponse>(`/ingredients/${id}/price-history`, body).then((r) => r.data.data),
+    http
+      .post<IngredientPriceHistoryResponse>(`/ingredients/${id}/price-history`, body)
+      .then((r) => r.data.data),
 };
 
 // dipakai untuk dropdown satuan beli

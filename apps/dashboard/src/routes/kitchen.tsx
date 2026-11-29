@@ -16,6 +16,7 @@ import {
 import { activeRecipe, completeProduction, recipeCost } from "@/lib/db/logic";
 import { mutate, useDb } from "@/lib/db/store";
 import { ingredientsApi, uomsApi } from "@/lib/endpoints/ingredients";
+import { useProducts } from "@/hooks/use-products";
 
 type Tab = "produksi" | "resep" | "inventori" | "produk";
 const TABS: Record<Tab, string> = {
@@ -73,9 +74,15 @@ function Kitchen() {
         setApiIngredients(ingredients.data);
         setApiUoms(uoms.data);
       })
-      .catch((error) => toast.error(error instanceof Error ? error.message : "Gagal memuat inventori"));
+      .catch((error) =>
+        toast.error(error instanceof Error ? error.message : "Gagal memuat inventori"),
+      );
   }, []);
-  const productName = (id: string) => db.product.find((p) => p.id === id)?.name ?? "-";
+  const { products, isLoading: isLoadingProducts } = useProducts({
+    pageSize: 100,
+    ...(q.trim() ? { q: q.trim() } : {}),
+  });
+  const productName = (id: string) => products.find((p) => p.id === id)?.name ?? "-";
   const uom = (id: string) => db.uom.find((u) => u.id === id)?.symbol ?? "";
   const match = (s: string) => s.toLowerCase().includes(q.trim().toLowerCase());
 
@@ -99,7 +106,7 @@ function Kitchen() {
           inventori: isAdmin ? (
             <Link to="/inventory/form" search={{}} className="add-btn">
               <Plus className="h-4 w-4" />
-              Bahan baru
+              Inventori baru
             </Link>
           ) : null,
           produk: isAdmin ? (
@@ -302,58 +309,91 @@ function Kitchen() {
               </div>
             )}
 
-            {tab === "produk" && (
-              <div className="mt-4 space-y-2.5">
-                {db.product
-                  .filter(
-                    (p) =>
-                      (filter === "all" ||
-                        p.productionType === filter ||
-                        p.fulfillmentType === filter) &&
-                      match(p.name),
-                  )
-                  .map((p) => {
-                    const r = activeRecipe(db, p.id);
-                    const cost = isAdmin && r ? recipeCost(db, r.id) : null;
-                    const body = (
-                      <Card className={`flex items-center gap-3 ${p.isActive ? "" : "opacity-50"}`}>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-semibold">{p.name}</p>
-                          <div className="mt-1 flex flex-wrap gap-1.5 text-[11px]">
-                            <span className="rounded-md bg-secondary px-2 py-0.5">
-                              {productionTypeLabel[p.productionType]}
-                            </span>
-                            <span className="rounded-md bg-accent/10 px-2 py-0.5 text-accent">
-                              {fulfillmentLabel[p.fulfillmentType]}
-                            </span>
-                            <span className="rounded-md bg-muted px-2 py-0.5">
-                              {segmentLabel[p.marketSegment]}
-                            </span>
+            {tab === "produk" && (() => {
+              const filteredProducts = products.filter(
+                (p) =>
+                  (filter === "all" ||
+                    p.productionType === filter ||
+                    p.fulfillmentType === filter) &&
+                  match(p.name),
+              );
+
+              return (
+                <div className="mt-4 space-y-2.5">
+                  {isLoadingProducts ? (
+                    Array.from({ length: 5 }).map((_, idx) => (
+                      <ProductSkeleton key={idx} isAdmin={isAdmin} />
+                    ))
+                  ) : filteredProducts.length === 0 ? (
+                    <Empty>Tidak ada produk ditemukan.</Empty>
+                  ) : (
+                    filteredProducts.map((p) => {
+                      const r = activeRecipe(db, p.id);
+                      const cost = isAdmin && r ? recipeCost(db, r.id) : null;
+                      const body = (
+                        <Card
+                          className={`flex items-center gap-3 ${p.isActive ? "" : "opacity-50"}`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-semibold">{p.name}</p>
+                            <div className="mt-1 flex flex-wrap gap-1.5 text-[11px]">
+                              <span className="rounded-md bg-secondary px-2 py-0.5">
+                                {productionTypeLabel[p.productionType]}
+                              </span>
+                              <span className="rounded-md bg-accent/10 px-2 py-0.5 text-accent">
+                                {fulfillmentLabel[p.fulfillmentType]}
+                              </span>
+                              <span className="rounded-md bg-muted px-2 py-0.5">
+                                {segmentLabel[p.marketSegment]}
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                        {isAdmin && (
-                          <div className="text-right">
-                            <p className="font-semibold">{rupiah(p.basePrice)}</p>
-                            <p className="text-[11px] text-muted-foreground">
-                              {cost ? `HPP ${rupiah(cost.hpp)}` : "Tanpa resep"}
-                            </p>
-                          </div>
-                        )}
-                      </Card>
-                    );
-                    return isAdmin ? (
-                      <Link key={p.id} to="/products/form" search={{ id: p.id }} className="block">
-                        {body}
-                      </Link>
-                    ) : (
-                      <div key={p.id}>{body}</div>
-                    );
-                  })}
-              </div>
-            )}
+                          {isAdmin && (
+                            <div className="text-right">
+                              <p className="font-semibold">{rupiah(Number(p.basePrice))}</p>
+                              <p className="text-[11px] text-muted-foreground">
+                                {cost ? `HPP ${rupiah(cost.hpp)}` : "Tanpa resep"}
+                              </p>
+                            </div>
+                          )}
+                        </Card>
+                      );
+                      return isAdmin ? (
+                        <Link key={p.id} to="/products/form" search={{ id: p.id }} className="block">
+                          {body}
+                        </Link>
+                      ) : (
+                        <div key={p.id}>{body}</div>
+                      );
+                    })
+                  )}
+                </div>
+              );
+            })()}
           </>
         );
       }}
     </AppShell>
+  );
+}
+
+function ProductSkeleton({ isAdmin }: { isAdmin: boolean }) {
+  return (
+    <Card className="flex animate-pulse items-center gap-3">
+      <div className="min-w-0 flex-1">
+        <div className="h-5 w-40 rounded-md bg-muted" />
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="h-5 w-14 rounded-md bg-muted" />
+          <div className="h-5 w-20 rounded-md bg-muted" />
+          <div className="h-5 w-16 rounded-md bg-muted" />
+        </div>
+      </div>
+      {isAdmin && (
+        <div className="flex flex-col items-end gap-1.5">
+          <div className="h-5 w-20 rounded-md bg-muted" />
+          <div className="h-3.5 w-16 rounded-md bg-muted" />
+        </div>
+      )}
+    </Card>
   );
 }

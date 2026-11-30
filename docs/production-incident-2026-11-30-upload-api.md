@@ -112,3 +112,28 @@ Upload file nyata `apps/web/src/assets/cookies.jpg` ke production: 3x 201 OK set
 
 - Jika incognito bisa tapi browser normal masih gagal setelah API fix, kemungkinan cache JS/service worker lama. Clear site data domain dashboard, unregister service worker, tutup tab, buka ulang.
 - Perbaikan dashboard sebelumnya (draft tidak hilang saat gagal simpan, CSRF retry, logout resilient, kategori React Query staleTime) perlu deploy dashboard agar live.
+
+## Follow-up (2026-11-30): URL gambar & hapus image saat product dihapus
+
+### Masalah tambahan
+
+- URL gambar di DB/response: `https://...storage...neon.tech/products/<id>.jpg` (hilang prefix bucket `katalog/`), sehingga fetch 404. URL yang benar: `https://...storage...neon.tech/katalog/products/<id>.jpg`.
+- Saat product dihapus, object image di storage tidak ikut terhapus.
+
+### Fix
+
+- `apps/api/src/lib/storage.ts`
+  - Bangun public URL sebagai `<publicBase>/<bucket>/<key>` (idempotent jika base sudah mengandung bucket).
+  - Tambah `extractProductImageKey()` dan `deleteProductImagesByUrls()` (best-effort delete, log error, tidak gagalkan delete DB).
+- `apps/api/src/modules/catalog/product.service.ts`
+  - `deleteProduct()` ambil `imageUrl/imageUrls`, hapus row product, lalu hapus object S3 terkait.
+
+### Data fix
+
+- 2 record product existing diperbaiki: `image_url/image_urls` ditambah prefix `/katalog/` pada host Neon storage.
+
+### Verifikasi
+
+- `bun run --filter @bakery/api typecheck` pass.
+- Deploy: `cakeshop-api` version `b79b71f1-98ad-47a9-9763-aee9d9f3ff9b`.
+- Cek URL: `/products/...` -> 404, `/katalog/products/...` -> 200.

@@ -1,4 +1,4 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { env } from '../config/env';
 import { ApiError, badRequest, notFound } from './errors';
 
@@ -120,7 +120,12 @@ export async function uploadProductImage(file: File): Promise<{ key: string; url
   }
 
   const publicBase = env.S3_PUBLIC_BASE_URL?.trim().replace(/\/+$/, '');
-  const url = publicBase ? `${publicBase}/${key}` : `/api/products/images/${key}`;
+  // Neon/S3 public URL format: <publicBase>/<bucket>/<key>
+  const bucketPrefix = bucket_name ? `/${bucket_name}` : '';
+  const baseHasBucket = bucketPrefix && publicBase?.endsWith(bucketPrefix);
+  const url = publicBase
+    ? `${publicBase}${baseHasBucket ? '' : bucketPrefix}/${key}`
+    : `/api/products/images/${key}`;
 
   return { key, url };
 }
@@ -153,5 +158,44 @@ export async function getProductImage(
   } catch (err) {
     if (err instanceof ApiError) throw err;
     throw notFound('Gambar tidak ditemukan');
+  }
+}
+
+export function extractProductImageKey(urlOrKey: string | null | undefined): string | null {
+  if (!urlOrKey) return null;
+  const raw = urlOrKey.trim();
+  if (!raw) return null;
+  // already a key
+  if (raw.startsWith('products/')) return raw.replace(/^\/+/, '');
+
+  try {
+    // /api/products/images/products/<file>
+    const path = raw.startsWith('http://') || raw.startsWith('https://')
+      ? new URL(raw).pathname
+      : raw;
+    const decoded = decodeURIComponent(path);
+    const idx = decoded.indexOf('products/');
+    if (idx >= 0) {
+      const key = decoded.slice(idx).replace(/^\/+/, '');
+      if (!key.includes('..')) return key;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function deleteProductImagesByUrls(urls: Array<string | null | undefined>): Promise<void> {
+  const keys = [...new Set(urls.map(extractProductImageKey).filter((k): k is string => !!k))];
+  if (keys.length === 0) return;
+
+  const client = getS3Client();
+  for (const key of keys) {
+    try {
+      await client.send(new DeleteObjectCommand({ Bucket: bucket_name, Key: key }));
+    } catch (err) {
+      console.error('[storage] deleteProductImage failed:', { key, err });
+      // best-effort: jangan gagalkan operasi utama DB
+    }
   }
 }

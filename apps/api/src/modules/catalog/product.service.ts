@@ -11,6 +11,7 @@ import {
 } from '@bakery/database/schema';
 import type { CreateProductDto, UpdateProductDto } from '@bakery/shared-schemas';
 import { notFound } from '../../lib/errors';
+import { deleteProductImagesByUrls } from '../../lib/storage';
 
 export async function listProducts(params: {
   page: number;
@@ -204,8 +205,21 @@ export async function updateProduct(id: string, input: UpdateProductDto) {
 }
 
 export async function deleteProduct(id: string) {
-  const deleted = await db.delete(product).where(eq(product.id, id)).returning({ id: product.id });
-  if (!deleted[0]) {
+  const existing = await db
+    .select({ id: product.id, imageUrl: product.imageUrl, imageUrls: product.imageUrls })
+    .from(product)
+    .where(eq(product.id, id))
+    .limit(1);
+
+  const row = existing[0];
+  if (!row) {
     throw notFound('Produk tidak ditemukan');
   }
+
+  await db.delete(product).where(eq(product.id, id));
+
+  const urls = [row.imageUrl, ...(row.imageUrls ?? [])].filter(
+    (u): u is string => typeof u === 'string' && u.length > 0,
+  );
+  await deleteProductImagesByUrls(urls);
 }

@@ -60,6 +60,8 @@ export function useProductCategories() {
   const query = useQuery({
     queryKey: productKeys.categories,
     queryFn: () => productCategoriesApi.list(),
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
   });
 
   const createMutation = useMutation({

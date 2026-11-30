@@ -71,3 +71,10 @@ export const inspect = (v: any) => String(v);
 export const format = (...args: any[]) => args.join(" ");
 export const debuglog = () => noop;
 export const types = proxy;
+export const randomUUID = () =>
+  globalThis.crypto?.randomUUID?.() ??
+  "00000000-0000-4000-8000-000000000000";
+export const randomBytes = (size: number) => new Uint8Array(size);
+export const createHash = () => proxy;
+export const createHmac = () => proxy;
+export const webcrypto = globalThis.crypto;

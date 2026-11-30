@@ -19,9 +19,11 @@ const isNeonPooler = /-pooler\./i.test(hostname);
 
 export const queryClient = postgres(url, {
   ssl: isNeonHost ? 'require' : undefined,
-  idle_timeout: 20,
-  max_lifetime: 300,
-  connect_timeout: 15,
+  max: 1,
+  idle_timeout: 10,
+  max_lifetime: 60 * 5,
+  connect_timeout: 10,
+  fetch_types: false,
   // Neon transaction pooler (-pooler) tidak mendukung prepared statements dengan aman.
   prepare: isNeonPooler ? false : undefined,
 });

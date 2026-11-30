@@ -12,7 +12,11 @@ export const authApi = {
       setCsrfToken(response.data.csrfToken);
       return response.data.user;
     }),
-  me: () => http.get<{ user: AuthUserDto }>("/auth/me").then((response) => response.data.user),
+  me: () =>
+    http.get<{ user: AuthUserDto; csrfToken?: string | null }>("/auth/me").then((response) => {
+      if (response.data.csrfToken) setCsrfToken(response.data.csrfToken);
+      return response.data.user;
+    }),
   logout: () =>
     http.post<{ ok: boolean }>("/auth/logout").then(() => {
       setCsrfToken(undefined);

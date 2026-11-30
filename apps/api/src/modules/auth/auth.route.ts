@@ -1,7 +1,7 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { loginSchema } from '@bakery/shared-schemas';
 import { env } from '../../config/env';
-import { AUTH_COOKIE, setAuthCookies, clearAuthCookies } from '../../lib/auth';
+import { AUTH_COOKIE, CSRF_COOKIE, setAuthCookies, clearAuthCookies } from '../../lib/auth';
 import { unimplemented } from '../../lib/errors';
 import { authenticate, type AppEnv } from '../../middleware/auth';
 import { rateLimit } from '../../middleware/rate-limit';
@@ -95,7 +95,9 @@ const meRoute = createRoute({
   },
 });
 
-authRoutes.openapi(meRoute, (c) => c.json({ user: c.get('account') }));
+authRoutes.openapi(meRoute, (c) =>
+  c.json({ user: c.get('account'), csrfToken: getCookie(c, CSRF_COOKIE) ?? null }),
+);
 
 const changePasswordRoute = createRoute({
   method: 'post',

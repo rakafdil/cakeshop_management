@@ -57,7 +57,7 @@ http.interceptors.request.use((config) => {
 
 http.interceptors.response.use(
   (res) => res,
-  (
+  async (
     err: AxiosError<{
       message?: string;
       code?: string;
@@ -67,6 +67,33 @@ http.interceptors.response.use(
   ) => {
     if (err.response) {
       const { status, data } = err.response;
+      const nested = data?.error;
+      const code = nested?.code ?? data?.code;
+
+      if (
+        status === 403 &&
+        code === "CSRF_FAILED" &&
+        err.config &&
+        !(err.config as AxiosRequestConfig & { _csrfRetried?: boolean })._csrfRetried
+      ) {
+        try {
+          const me = await http.get<{ csrfToken?: string | null }>("/auth/me");
+          const nextToken = me.data.csrfToken;
+          if (nextToken) {
+            setCsrfToken(nextToken);
+            const retryConfig = err.config as AxiosRequestConfig & { _csrfRetried?: boolean };
+            retryConfig._csrfRetried = true;
+            retryConfig.headers = {
+              ...(retryConfig.headers ?? {}),
+              "x-csrf-token": nextToken,
+            };
+            return http.request(retryConfig);
+          }
+        } catch {
+          // jatuh ke error asli
+        }
+      }
+
       if (
         status === 401 &&
         typeof window !== "undefined" &&
@@ -74,7 +101,6 @@ http.interceptors.response.use(
       ) {
         location.assign("/login");
       }
-      const nested = data?.error;
       const details = nested?.details;
       const fields =
         data?.errors ??
@@ -88,7 +114,7 @@ http.interceptors.response.use(
         nested?.message ??
         data?.message ??
         (status >= 500 ? "Terjadi kesalahan pada server" : "Permintaan gagal");
-      return Promise.reject(new ApiError(status, message, nested?.code ?? data?.code, fields));
+      return Promise.reject(new ApiError(status, message, code, fields));
     }
     const msg =
       err.code === "ECONNABORTED"

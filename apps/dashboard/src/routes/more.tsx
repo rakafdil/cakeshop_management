@@ -35,15 +35,17 @@ function More() {
               <div className="flex h-11 w-11 items-center justify-center rounded-full bg-accent font-display text-lg font-semibold text-accent-foreground">{user.name.charAt(0)}</div>
               <div className="flex-1"><p className="font-semibold">{user.name}</p><p className="text-xs text-muted-foreground">{user.email} · {isAdmin ? "Pemilik" : "Pegawai"}</p></div>
               <button
+                type="button"
                 onClick={async () => {
                   try {
                     await logout();
+                  } catch {
+                    // tetap bersihkan sesi lokal meski API logout gagal
+                  } finally {
                     nav({ to: "/login", replace: true });
-                  } catch (error) {
-                    toast.error(error instanceof Error ? error.message : "Gagal keluar");
                   }
                 }}
-                className="rounded-full border p-2.5"
+                className="inline-flex cursor-pointer items-center justify-center rounded-full border p-2.5 hover:bg-muted"
                 aria-label="Keluar"
               >
                 <LogOut className="h-4 w-4" />

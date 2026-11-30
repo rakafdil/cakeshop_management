@@ -190,6 +190,7 @@
     "packages/database": {
       "name": "@bakery/database",
       "dependencies": {
+        "@neondatabase/serverless": "^1.2.2",
         "dotenv": "^17.4.2",
         "drizzle-orm": "^0.45.2",
         "postgres": "^3.4.9",
@@ -561,7 +562,7 @@
 
     "@neon/sdk": ["@neon/sdk@7.16.0", "", {}, "sha512-7qn5BNyNpXGwZiEWR5hElvv1z5lyoKKCcHWKVUu3TY83GYdUshSPa39Aodzio5tGo1bVC0uCS3bApXiZusR2cQ=="],
 
-    "@neondatabase/serverless": ["@neondatabase/serverless@1.2.0", "", {}, "sha512-tnaqgixUengZQNd9ZrS3ytQfamJzLKY8QxgqWQTNHHtB+KrFQWk77JTbbpg4RD+J3qE4eO2lVytvGDX5Kj6FdQ=="],
+    "@neondatabase/serverless": ["@neondatabase/serverless@1.2.2", "", {}, "sha512-Zkq+/V9o34IKntqe8c0JMjxQ+MLF/t695x4IXHMKchHk/rn8rqpC1oZ3qouh1UFMDr/nRlrCtSlcsaxTmeclJg=="],
 
     "@next/env": ["@next/env@16.3.0", "", {}, "sha512-o9r1S0BNiNreHP9Vs+Qnqd9kviDkJh8xIACY7UFZSmiGbbQRzPBBosvHzAU4TULHOIuOj/18RSsyz2qrREmIFw=="],
 

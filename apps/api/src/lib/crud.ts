@@ -178,11 +178,12 @@ export function autoCrud<TTable extends PgTable>(options: CrudOptions<TTable>) {
     router.openapi(updateRouteConfig, async (c) => {
       const { id } = c.req.valid("param");
       const body = c.req.valid("json");
-      const [updated] = await db
+      const rows = await db
         .update(table)
         .set(body as any)
         .where(eq(idColumn, id))
         .returning();
+      const updated = (rows as any[])[0];
 
       if (!updated) throw notFound(`${label} not found`);
       return c.json({ data: updated });

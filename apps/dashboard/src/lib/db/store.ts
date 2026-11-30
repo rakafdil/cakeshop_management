@@ -77,6 +77,11 @@ export async function login(email: string, password: string) {
 }
 
 export async function logout() {
-  await authApi.logout();
-  mutate((db) => { db.session = null; });
+  try {
+    await authApi.logout();
+  } finally {
+    mutate((db) => {
+      db.session = null;
+    });
+  }
 }

@@ -39,7 +39,10 @@ function getS3Client(): S3Client {
       accessKeyId: env.AWS_ACCESS_KEY_ID,
       secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
     },
-  });
+    // S3-compatible providers (Neon/Tigris/R2) can reject default flexible checksums.
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
+  } as any);
 
   return s3Client;
 }
@@ -55,15 +58,66 @@ export async function uploadProductImage(file: File): Promise<{ key: string; url
 
   const key = `products/${crypto.randomUUID()}.${ext}`;
   const body = new Uint8Array(await file.arrayBuffer());
-  console.log('Uploading product image to S3:', { bucket: bucket_name, key, size: body.length, type: file.type });
-  await getS3Client().send(
-    new PutObjectCommand({
-      Bucket: bucket_name,
-      Key: key,
-      Body: body,
-      ContentType: file.type,
-    }),
-  );
+
+  const put = () =>
+    getS3Client().send(
+      new PutObjectCommand({
+        Bucket: bucket_name,
+        Key: key,
+        Body: body,
+        ContentType: file.type,
+      }),
+    );
+
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await put();
+      lastErr = undefined;
+      break;
+    } catch (err) {
+      lastErr = err;
+      // Reset singleton client on failure; transient 403/signature/client-state issues can recover.
+      s3Client = null;
+      if (attempt === 0) continue;
+    }
+  }
+
+  if (lastErr) {
+    const err = lastErr;
+    const anyErr = err as any;
+    const rawDetail =
+      err instanceof Error ? err.message : typeof err === 'string' ? err : 'Unknown S3 error';
+    // AWS SDK v3 in Workers can throw DOMParser deserialization noise; keep clean message for client.
+    const detail = rawDetail.includes('DOMParser is not defined')
+      ? 'Storage endpoint menolak request (respons error tidak bisa diparse di Worker runtime)'
+      : rawDetail;
+    const meta = anyErr?.$metadata;
+    let bodyText: string | undefined;
+    try {
+      const body = anyErr?.$response?.body;
+      if (typeof body === 'string') bodyText = body;
+      else if (body && typeof body.transformToString === 'function') bodyText = await body.transformToString();
+      else if (body && typeof body.text === 'function') bodyText = await body.text();
+    } catch {
+      // ignore
+    }
+    console.error('[storage] uploadProductImage failed:', {
+      detail: rawDetail,
+      name: anyErr?.name,
+      code: anyErr?.Code ?? anyErr?.code,
+      httpStatus: meta?.httpStatusCode,
+      requestId: meta?.requestId,
+      cfId: meta?.cfId,
+      extendedRequestId: meta?.extendedRequestId,
+      bodyText: bodyText?.slice(0, 500),
+    });
+    throw new ApiError(
+      502,
+      'INTERNAL_ERROR',
+      `Gagal mengunggah gambar ke storage${meta?.httpStatusCode ? ` (HTTP ${meta.httpStatusCode})` : ''}. ${detail}${bodyText ? ` | response: ${bodyText.slice(0, 200)}` : ''}`,
+    );
+  }
 
   const publicBase = env.S3_PUBLIC_BASE_URL?.trim().replace(/\/+$/, '');
   const url = publicBase ? `${publicBase}/${key}` : `/api/products/images/${key}`;

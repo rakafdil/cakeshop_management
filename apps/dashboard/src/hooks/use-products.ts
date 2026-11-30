@@ -77,6 +77,19 @@ export function useProductCategories() {
     },
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => productCategoriesApi.remove(id),
+    onSuccess: (_, deletedId) => {
+      queryClient.setQueryData(
+        productKeys.categories,
+        (prev: Awaited<ReturnType<typeof productCategoriesApi.list>> | undefined) =>
+          prev ? prev.filter((c) => c.id !== deletedId) : prev,
+      );
+      void queryClient.invalidateQueries({ queryKey: productKeys.categories });
+      void queryClient.invalidateQueries({ queryKey: productKeys.lists() });
+    },
+  });
+
   return {
     categories: query.data ?? [],
     isLoading: query.isLoading,
@@ -84,6 +97,8 @@ export function useProductCategories() {
     refetch: query.refetch,
     createCategory: createMutation.mutateAsync,
     isCreatingCategory: createMutation.isPending,
+    deleteCategory: deleteMutation.mutateAsync,
+    isDeletingCategory: deleteMutation.isPending,
   };
 }
 

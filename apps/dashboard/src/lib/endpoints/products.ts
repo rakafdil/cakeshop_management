@@ -59,4 +59,6 @@ export const productCategoriesApi = {
       .then((r) => r.data.data),
   create: (body: { name: string; description?: string | null }): Promise<ProductCategory> =>
     http.post<ProductCategoryResponse>("/product-categories", body).then((r) => r.data.data),
+  remove: (id: string): Promise<void> =>
+    http.delete(`/product-categories/${id}`).then(() => undefined),
 };

@@ -57,7 +57,14 @@ http.interceptors.request.use((config) => {
 
 http.interceptors.response.use(
   (res) => res,
-  (err: AxiosError<{ message?: string; code?: string; errors?: Record<string, string> }>) => {
+  (
+    err: AxiosError<{
+      message?: string;
+      code?: string;
+      errors?: Record<string, string>;
+      error?: { code?: string; message?: string; details?: unknown };
+    }>,
+  ) => {
     if (err.response) {
       const { status, data } = err.response;
       if (
@@ -67,9 +74,21 @@ http.interceptors.response.use(
       ) {
         location.assign("/login");
       }
-      return Promise.reject(
-        new ApiError(status, data?.message ?? "Terjadi kesalahan", data?.code, data?.errors),
-      );
+      const nested = data?.error;
+      const details = nested?.details;
+      const fields =
+        data?.errors ??
+        (details &&
+        typeof details === "object" &&
+        !Array.isArray(details) &&
+        Object.values(details).every((v) => typeof v === "string")
+          ? (details as Record<string, string>)
+          : undefined);
+      const message =
+        nested?.message ??
+        data?.message ??
+        (status >= 500 ? "Terjadi kesalahan pada server" : "Permintaan gagal");
+      return Promise.reject(new ApiError(status, message, nested?.code ?? data?.code, fields));
     }
     const msg =
       err.code === "ECONNABORTED"

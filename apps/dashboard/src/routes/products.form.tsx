@@ -333,7 +333,6 @@ function ProductForm() {
               disabled={isBusy}
               onClick={() => {
                 void handleSave(false);
-                void handleResetDraft();
               }}
             >
               {isUploadingImages ? "Mengupload..." : isSaving ? "Menyimpan..." : "Simpan Draft"}
@@ -343,7 +342,6 @@ function ProductForm() {
               disabled={isBusy}
               onClick={() => {
                 void handleSave(true);
-                void handleResetDraft();
               }}
             >
               {isUploadingImages

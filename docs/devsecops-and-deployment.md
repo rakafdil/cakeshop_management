@@ -141,9 +141,15 @@ Hono is built natively for edge runtimes.
    ```bash
    bunx wrangler secret put API_DATABASE_URL
    bunx wrangler secret put JWT_SECRET
+   bunx wrangler secret put AWS_REGION
+   bunx wrangler secret put AWS_ENDPOINT_URL_S3
+   bunx wrangler secret put AWS_ACCESS_KEY_ID
+   bunx wrangler secret put AWS_SECRET_ACCESS_KEY
+   bunx wrangler secret put S3_BUCKET_NAME
+   bunx wrangler secret put S3_PUBLIC_BASE_URL
    ```
    Update `CORS_ORIGIN` in `apps/api/wrangler.jsonc` (or via `wrangler secret put CORS_ORIGIN`) to match your deployed dashboard URL.
-   *(Note: `API_DATABASE_URL_DIRECT` is only needed for CI/local migrations & seeding, not at Worker runtime.)*
+   *(Note: `API_DATABASE_URL_DIRECT` is only needed for CI/local migrations & seeding, not at Worker runtime. S3 secrets are required for product image upload.)*
 3. Deploy with one command:
    ```bash
    bun --filter @bakery/api deploy
@@ -196,6 +202,12 @@ Configure the following in **GitHub → Settings → Secrets and variables → A
 | **Secret** | `API_DATABASE_URL_DIRECT` | Neon production **direct** URL for `cakeshop_api` migrations |
 | **Secret** | `DATABASE_URL_UNPOOLED` | Neon production **direct** URL for `cakeshop_web` migrations |
 | **Secret** | `JWT_SECRET` | Production JWT signing secret (min. 16 chars) |
+| **Secret** | `AWS_REGION` | Region for S3-compatible product image storage |
+| **Secret** | `AWS_ENDPOINT_URL_S3` | Endpoint for S3-compatible product image storage |
+| **Secret** | `AWS_ACCESS_KEY_ID` | Access key for S3-compatible product image storage |
+| **Secret** | `AWS_SECRET_ACCESS_KEY` | Secret key for S3-compatible product image storage |
+| **Secret** | `S3_BUCKET_NAME` | Bucket name for product images (e.g. `katalog`) |
+| **Secret** | `S3_PUBLIC_BASE_URL` | Public base URL for product image reads |
 | **Secret** | `CLOUDFLARE_API_TOKEN` | Cloudflare API token with Workers edit permissions |
 | **Secret** | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
 | **Secret** | `VERCEL_TOKEN` | Vercel personal/team access token |

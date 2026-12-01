@@ -11,7 +11,7 @@ import type {
   UomListResponse,
 } from "@bakery/shared-schemas";
 
-export type ListQuery = { page?: number; pageSize?: number; q?: string };
+export type ListQuery = { page?: number; pageSize?: number; q?: string | undefined };
 
 export const ingredientsApi = {
   list: (params: ListQuery, signal?: AbortSignal) =>
@@ -39,11 +39,14 @@ export const ingredientsApi = {
 
 // dipakai untuk dropdown satuan beli
 export const uomsApi = {
-  list: (signal?: AbortSignal) =>
+  list: (params: ListQuery = {}, signal?: AbortSignal) =>
     http
-      .get<UomListResponse>(
-        "/uoms",
-        signal ? { params: { pageSize: 100 }, signal } : { params: { pageSize: 100 } },
-      )
+      .get<UomListResponse>("/uoms", {
+        params: { page: params.page ?? 1, pageSize: params.pageSize ?? 100, ...(params.q?.trim() ? { q: params.q.trim() } : {}) },
+        ...(signal ? { signal } : {}),
+      })
       .then((r) => r.data),
+  get: (id: string) =>
+    http.get<{ data: { id: string; name: string; symbol: string } }>(`/uoms/${id}`).then((r) => r.data.data),
 };
+

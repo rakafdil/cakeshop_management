@@ -11,6 +11,8 @@ interface RecipeBasicInfoSectionProps {
   onMinutesChange: (minutes: string) => void;
   difficulty: number;
   onDifficultyChange: (difficulty: number) => void;
+  onProductSearch?: (q: string) => void;
+  isSearchingProducts?: boolean;
 }
 
 export function RecipeBasicInfoSection({
@@ -23,6 +25,8 @@ export function RecipeBasicInfoSection({
   onMinutesChange,
   difficulty,
   onDifficultyChange,
+  onProductSearch,
+  isSearchingProducts,
 }: RecipeBasicInfoSectionProps) {
   return (
     <>
@@ -33,6 +37,9 @@ export function RecipeBasicInfoSection({
           placeholder="Cari nama produk..."
           emptyText="Produk tidak ditemukan"
           options={products.map((p) => ({ value: p.id, label: p.name }))}
+          onSearch={onProductSearch}
+          isSearching={isSearchingProducts}
+          disableClientFilter={Boolean(onProductSearch)}
         />
       </Field>
 

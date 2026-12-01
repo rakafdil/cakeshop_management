@@ -10,7 +10,7 @@ import {
 import { RecipePricingPanel } from "@/components/recipe/RecipePricingPanel";
 import { RecipeStepsSection } from "@/components/recipe/RecipeStepsSection";
 import { RecipeToolsSection, type ToolLine } from "@/components/recipe/RecipeToolsSection";
-import { useProducts } from "@/hooks/use-products";
+import { useProduct, useProducts } from "@/hooks/use-products";
 import {
   calculateHppBreakdown,
   canBeComplete,
@@ -43,7 +43,11 @@ function RecipeForm() {
   const { id, productId: preselectedProductId, addedIngredientId, addedToolId } = Route.useSearch();
   const db = useDb();
   const nav = useNavigate();
-  const { products } = useProducts({ pageSize: 100 });
+  const [productQ, setProductQ] = useState("");
+  const { products: searchedProducts, isLoading: isSearchingProducts } = useProducts({
+    pageSize: 5,
+    ...(productQ.trim() ? { q: productQ.trim() } : {}),
+  });
 
   // TODO: replace with recipe hook when available; submit not yet migrated to hooks.
   const init = getDb();
@@ -52,6 +56,12 @@ function RecipeForm() {
   const initialProduct = init.product.find((p) => p.id === defaultProductId);
 
   const [productId, setProductId] = useState(defaultProductId);
+  const { product: fetchedSelectedProduct } = useProduct(productId || undefined);
+  const products = (() => {
+    const list = [...searchedProducts];
+    if (fetchedSelectedProduct && !list.some((p) => p.id === fetchedSelectedProduct.id)) list.unshift(fetchedSelectedProduct);
+    return list;
+  })();
   const [version, setVersion] = useState(existing?.version ?? "1.0");
   const [difficulty, setDifficulty] = useState(existing?.difficultyLevel ?? 3);
   const [minutes, setMinutes] = useState(String(existing?.estimatedLaborMinutes ?? 60));
@@ -320,6 +330,8 @@ function RecipeForm() {
             onMinutesChange={setMinutes}
             difficulty={difficulty}
             onDifficultyChange={setDifficulty}
+            onProductSearch={setProductQ}
+            isSearchingProducts={isSearchingProducts}
           />
 
           <RecipeIngredientsSection ings={ings} onChange={setIngs} returnTo={returnTo} />

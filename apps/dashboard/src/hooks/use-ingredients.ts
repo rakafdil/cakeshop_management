@@ -8,6 +8,7 @@ import { type ListQuery, ingredientsApi, uomsApi } from "@/lib/endpoints/ingredi
 
 export const uomKeys = {
   all: ["uoms"] as const,
+  list: (params: ListQuery) => [...uomKeys.all, params] as const,
 };
 
 export const ingredientKeys = {
@@ -21,11 +22,12 @@ export const ingredientKeys = {
     [...ingredientKeys.priceHistories(id), params] as const,
 };
 
-export function useUoms() {
+export function useUoms(params: ListQuery = {}, enabled = true) {
   return useQuery({
-    queryKey: uomKeys.all,
-    queryFn: ({ signal }) => uomsApi.list(signal),
+    queryKey: uomKeys.list(params),
+    queryFn: ({ signal }) => uomsApi.list(params, signal),
     staleTime: 1000 * 60 * 30,
+    enabled,
   });
 }
 

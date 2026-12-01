@@ -7,7 +7,7 @@ import type {
   UpdateToolDto,
 } from "@bakery/shared-schemas";
 
-export type ListQuery = { page?: number; pageSize?: number; q?: string };
+export type ListQuery = { page?: number; pageSize?: number; q?: string | undefined };
 
 export const toolsApi = {
   list: (params: ListQuery, signal?: AbortSignal) =>
@@ -20,3 +20,4 @@ export const toolsApi = {
     http.patch<ToolResponse>(`/tools/${id}`, body).then((r) => r.data.data),
   remove: (id: string) => http.delete(`/tools/${id}`).then(() => undefined), // 204
 };
+

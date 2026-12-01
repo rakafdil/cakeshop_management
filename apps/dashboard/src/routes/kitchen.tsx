@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChevronRight, Clock, Plus, Search } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { AppShell, Badge, Button, Card, Chip, Empty, meta } from "@/components/app-shell";
 import {
@@ -66,20 +66,27 @@ function Kitchen() {
   const { tab = "produksi" } = Route.useSearch();
   const nav = Route.useNavigate();
   const [q, setQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
   const [filter, setFilter] = useState("all");
-  const ingredientsQuery = useIngredients({ pageSize: 100 });
-  const toolsQuery = useTools({ pageSize: 100 });
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQ(q.trim()), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  const ingredientsQuery = useIngredients({ pageSize: 20, q: debouncedQ || undefined });
+  const toolsQuery = useTools({ pageSize: 20, q: debouncedQ || undefined });
   const uomsQuery = useUoms();
   const apiIngredients = ingredientsQuery.data?.data ?? [];
   const apiTools = toolsQuery.data?.data ?? [];
   const apiUoms = uomsQuery.data?.data ?? [];
   const { products, isLoading: isLoadingProducts } = useProducts({
-    pageSize: 100,
-    ...(q.trim() ? { q: q.trim() } : {}),
+    pageSize: 20,
+    ...(debouncedQ ? { q: debouncedQ } : {}),
   });
   const productName = (id: string) => products.find((p) => p.id === id)?.name ?? "-";
   const uom = (id: string) => db.uom.find((u) => u.id === id)?.symbol ?? "";
-  const match = (s: string) => s.toLowerCase().includes(q.trim().toLowerCase());
+  const match = (s: string) => s.toLowerCase().includes(debouncedQ.toLowerCase());
 
   return (
     <AppShell title="Dapur" subtitle="Produksi & gudang">
@@ -427,3 +434,4 @@ function ProductSkeleton({ isAdmin }: { isAdmin: boolean }) {
     </Card>
   );
 }
+

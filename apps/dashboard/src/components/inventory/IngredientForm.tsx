@@ -10,6 +10,7 @@ import {
   useUoms,
   useUpdateIngredient,
 } from "@/hooks/use-ingredients";
+import { uomsApi } from "@/lib/endpoints/ingredients";
 import { formatThousands, type InventoryFormProps, sanitizeDigits } from "./inventory-form.types";
 
 export function IngredientForm({ id, formId, returnTo, onStatusChange }: InventoryFormProps) {
@@ -22,18 +23,42 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
   const [stock, setStock] = useState("");
   const [price, setPrice] = useState("");
   const [active, setActive] = useState(true);
+  const [uomQ, setUomQ] = useState("");
+  const [knownUoms, setKnownUoms] = useState<Record<string, { id: string; name: string; symbol: string }>>({});
 
-  const uomsQuery = useUoms();
+  const uomsQuery = useUoms({ q: uomQ || undefined, pageSize: 5 });
   const ingredientQuery = useIngredient(id);
   const createMutation = useCreateIngredient();
   const updateMutation = useUpdateIngredient();
   const addPriceMutation = useAddIngredientPrice();
 
   const uoms = uomsQuery.data?.data ?? [];
+  useEffect(() => {
+    if (uoms.length === 0) return;
+    setKnownUoms((prev) => {
+      const next = { ...prev };
+      for (const u of uoms) next[u.id] = { id: u.id, name: u.name, symbol: u.symbol };
+      return next;
+    });
+  }, [uoms]);
   const ex = ingredientQuery.data;
   const effectiveUomId = uomId || uoms[0]?.id || "";
-  const selectedUom = uoms.find((u) => u.id === effectiveUomId);
+  const selectedUom = knownUoms[effectiveUomId] ?? uoms.find((u) => u.id === effectiveUomId);
   const unitSymbol = selectedUom?.symbol ?? "satuan";
+
+  useEffect(() => {
+    if (!effectiveUomId || knownUoms[effectiveUomId]) return;
+    let cancelled = false;
+    uomsApi
+      .get(effectiveUomId)
+      .then((u) => {
+        if (!cancelled) setKnownUoms((prev) => ({ ...prev, [u.id]: u }));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveUomId, knownUoms]);
 
   const loading = uomsQuery.isLoading || (Boolean(id) && ingredientQuery.isLoading);
   const saving = createMutation.isPending || updateMutation.isPending || addPriceMutation.isPending;
@@ -154,10 +179,17 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
             onChange={setUomId}
             placeholder="Cari satuan..."
             emptyText="Satuan tidak ditemukan"
-            options={uoms.map((u) => ({
-              value: u.id,
-              label: `${u.name} (${u.symbol})`,
-            }))}
+            options={(() => {
+              const list = uoms.map((u) => ({ value: u.id, label: `${u.name} (${u.symbol})` }));
+              if (effectiveUomId && !list.some((o) => o.value === effectiveUomId) && knownUoms[effectiveUomId]) {
+                const u = knownUoms[effectiveUomId];
+                list.unshift({ value: u.id, label: `${u.name} (${u.symbol})` });
+              }
+              return list;
+            })()}
+            onSearch={setUomQ}
+            isSearching={uomsQuery.isLoading}
+            disableClientFilter
           />
         </Field>
       </Card>

@@ -137,6 +137,7 @@ export const categoriesRoutes = autoCrud({
   responseSchema: ProductCategoryResponseSchema,
   idColumn: productCategory.id,
   middleware: [authenticate],
+  searchColumns: [productCategory.name],
 });
 
 export const recipesRoutes = autoCrud({
@@ -157,6 +158,7 @@ export const ingredientsRoutes = autoCrud({
   responseSchema: IngredientResponseSchema,
   idColumn: ingredient.id,
   middleware: [authenticate],
+  searchColumns: [ingredient.name],
 });
 
 export const uomRoutes = autoCrud({
@@ -167,6 +169,7 @@ export const uomRoutes = autoCrud({
   updateSchema: UpdateUomSchema,
   responseSchema: UomResponseSchema,
   middleware: [authenticate],
+  searchColumns: [uom.name, uom.symbol],
 });
 
 export const toolRoutes = autoCrud({
@@ -177,6 +180,7 @@ export const toolRoutes = autoCrud({
   responseSchema: ToolResponseSchema,
   idColumn: tool.id,
   middleware: [authenticate],
+  searchColumns: [tool.name],
 });
 
 export const laborRateRoutes = autoCrud({

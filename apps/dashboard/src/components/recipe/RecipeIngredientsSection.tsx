@@ -1,10 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { Plus, Trash2 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Card, SectionTitle, inputCls } from "@/components/app-shell";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useIngredients, useUoms } from "@/hooks/use-ingredients";
+import { ingredientsApi } from "@/lib/endpoints/ingredients";
 import { uid } from "@/lib/db/logic";
 
 export type IngLine = {
@@ -22,11 +23,41 @@ interface RecipeIngredientsSectionProps {
 }
 
 export function RecipeIngredientsSection({ ings, onChange, returnTo }: RecipeIngredientsSectionProps) {
-  const ingredientsQuery = useIngredients({ pageSize: 100 });
+  const [ingredientQ, setIngredientQ] = useState("");
+  const [knownIngredients, setKnownIngredients] = useState<Record<string, any>>({});
+  const ingredientsQuery = useIngredients({ pageSize: 5, q: ingredientQ || undefined });
   const uomsQuery = useUoms();
 
   const ingredients = ingredientsQuery.data?.data ?? [];
   const uoms = uomsQuery.data?.data ?? [];
+
+  useEffect(() => {
+    if (ingredients.length === 0) return;
+    setKnownIngredients((prev) => {
+      const next = { ...prev };
+      for (const i of ingredients) next[i.id] = i;
+      return next;
+    });
+  }, [ingredients]);
+
+  const allKnownIngredients = useMemo(() => Object.values(knownIngredients), [knownIngredients]);
+
+  useEffect(() => {
+    const missing = ings.map((l) => l.ingredientId).filter((id) => id && !knownIngredients[id]);
+    if (missing.length === 0) return;
+    let cancelled = false;
+    void Promise.all(missing.map((id) => ingredientsApi.get(id).catch(() => null))).then((rows) => {
+      if (cancelled) return;
+      setKnownIngredients((prev) => {
+        const next = { ...prev };
+        for (const row of rows) if (row) next[row.id] = row;
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ings, knownIngredients]);
 
   useEffect(() => {
     const error = ingredientsQuery.error ?? uomsQuery.error;
@@ -36,7 +67,7 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo }: RecipeIng
   }, [ingredientsQuery.error, uomsQuery.error]);
 
   const compatibleUoms = (ingredientId: string) => {
-    const ing = ingredients.find((i) => i.id === ingredientId);
+    const ing = knownIngredients[ingredientId] ?? ingredients.find((i) => i.id === ingredientId);
     const type = uoms.find((u) => u.id === ing?.purchaseUomId)?.type;
     if (!type) return uoms;
     return uoms.filter((u) => u.type === type);
@@ -73,14 +104,28 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo }: RecipeIng
     onChange(ings.map((item) => (item.key === key ? { ...item, ...patch } : item)));
   };
 
-  const ingredientOptions = ingredients.map((i) => {
-    const purchaseUom = uoms.find((u) => u.id === i.purchaseUomId);
-    return {
-      value: i.id,
-      label: i.name,
-      ...(purchaseUom ? { sublabel: `Stok: ${i.currentStock} ${purchaseUom.symbol}` } : {}),
-    };
-  });
+  const ingredientOptions = (() => {
+    const base = ingredients.map((i) => {
+      const purchaseUom = uoms.find((u) => u.id === i.purchaseUomId);
+      return {
+        value: i.id,
+        label: i.name,
+        ...(purchaseUom ? { sublabel: `Stok: ${i.currentStock} ${purchaseUom.symbol}` } : {}),
+      };
+    });
+    for (const line of ings) {
+      if (!line.ingredientId || base.some((o) => o.value === line.ingredientId)) continue;
+      const i = knownIngredients[line.ingredientId];
+      if (!i) continue;
+      const purchaseUom = uoms.find((u) => u.id === i.purchaseUomId);
+      base.unshift({
+        value: i.id,
+        label: i.name,
+        ...(purchaseUom ? { sublabel: `Stok: ${i.currentStock} ${purchaseUom.symbol}` } : {}),
+      });
+    }
+    return base;
+  })();
 
   return (
     <>
@@ -119,10 +164,11 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo }: RecipeIng
                 <SearchableSelect
                   value={l.ingredientId}
                   options={ingredientOptions}
-                  placeholder={
-                    ingredientsQuery.isLoading ? "Memuat bahan..." : "Cari nama bahan..."
-                  }
+                  placeholder="Cari nama bahan..."
                   emptyText="Bahan tidak ditemukan"
+                  onSearch={setIngredientQ}
+                  isSearching={ingredientsQuery.isLoading}
+                  disableClientFilter
                   onChange={(nextIngredientId) =>
                     updateLine(l.key, {
                       ingredientId: nextIngredientId,

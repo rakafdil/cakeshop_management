@@ -3,7 +3,7 @@ import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { db } from "@bakery/database";
-import { eq, sql } from "drizzle-orm";
+import { eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import type { PgTable, PgColumn } from "drizzle-orm/pg-core";
 import { idParamSchema, paginationSchema } from "@bakery/shared-schemas";
 import { notFound } from "./errors";
@@ -26,6 +26,7 @@ export interface CrudOptions<TTable extends PgTable> {
   updateSchema?: z.ZodTypeAny;
   responseSchema?: z.ZodTypeAny;
   middleware?: MiddlewareHandler<AppEnv>[];
+  searchColumns?: PgColumn[];
 }
 
 export function autoCrud<TTable extends PgTable>(options: CrudOptions<TTable>) {
@@ -37,6 +38,7 @@ export function autoCrud<TTable extends PgTable>(options: CrudOptions<TTable>) {
     updateSchema,
     responseSchema,
     middleware = [],
+    searchColumns = [],
   } = options;
   const router = new OpenAPIHono<AppEnv>();
   const itemResponseSchema = responseSchema
@@ -74,16 +76,25 @@ export function autoCrud<TTable extends PgTable>(options: CrudOptions<TTable>) {
   });
 
   router.openapi(listRoute, async (c) => {
-    const { page = 1, pageSize = 20 } = c.req.valid("query");
+    const { page = 1, pageSize = 20, q } = c.req.valid("query") as {
+      page?: number;
+      pageSize?: number;
+      q?: string;
+    };
     const offset = (page - 1) * pageSize;
 
+    const qNorm = q?.trim();
+    const where: SQL | undefined =
+      qNorm && searchColumns.length > 0
+        ? or(...searchColumns.map((col) => ilike(col as any, `%${qNorm}%`)))
+        : undefined;
+
+    const base = db.select().from(table as any);
+    const countBase = db.select({ count: sql<number>`count(*)` }).from(table as any);
+
     const [items, [{ count }]] = await Promise.all([
-      db
-        .select()
-        .from(table as any)
-        .limit(pageSize)
-        .offset(offset),
-      db.select({ count: sql<number>`count(*)` }).from(table as any),
+      (where ? base.where(where) : base).limit(pageSize).offset(offset),
+      (where ? countBase.where(where) : countBase),
     ]);
 
     return c.json({

@@ -42,7 +42,7 @@ export const productsApi = {
       .post<{ data: UploadedImage }>("/products/upload-image", formData)
       .then((r) => r.data.data);
   },
-  list: (params?: { page?: number; pageSize?: number; q?: string }) =>
+  list: (params?: { page?: number; pageSize?: number; q?: string | undefined }) =>
     http.get<ProductListResponse>("/products", { params }).then((r) => r.data),
   get: (id: string) => http.get<ProductResponse>(`/products/${id}`).then((r) => r.data.data),
   create: (body: CreateProductDto): Promise<ProductDetail> =>
@@ -53,12 +53,20 @@ export const productsApi = {
 };
 
 export const productCategoriesApi = {
-  list: (): Promise<ProductCategory[]> =>
+  list: (params?: { page?: number; pageSize?: number; q?: string | undefined }): Promise<ProductCategory[]> =>
     http
-      .get<{ data: ProductCategory[] }>("/product-categories", { params: { pageSize: 100 } })
+      .get<{ data: ProductCategory[] }>("/product-categories", {
+        params: {
+          page: params?.page ?? 1,
+          pageSize: params?.pageSize ?? 20,
+          ...(params?.q?.trim() ? { q: params.q.trim() } : {}),
+        },
+      })
       .then((r) => r.data.data),
   create: (body: { name: string; description?: string | null }): Promise<ProductCategory> =>
     http.post<ProductCategoryResponse>("/product-categories", body).then((r) => r.data.data),
   remove: (id: string): Promise<void> =>
     http.delete(`/product-categories/${id}`).then(() => undefined),
+  get: (id: string): Promise<ProductCategory> =>
+    http.get<ProductCategoryResponse>(`/product-categories/${id}`).then((r) => r.data.data),
 };

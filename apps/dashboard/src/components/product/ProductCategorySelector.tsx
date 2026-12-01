@@ -1,8 +1,10 @@
 import { Plus, Search, Trash2, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Field, inputCls } from "@/components/app-shell";
+import { inputCls } from "@/components/app-shell";
 import { useProductCategories } from "@/hooks/use-products";
+import { productCategoriesApi } from "@/lib/endpoints/products";
+import type { ProductCategoryDto as ProductCategory } from "@bakery/shared-schemas";
 
 interface ProductCategorySelectorProps {
   selectedIds: string[];
@@ -10,29 +12,68 @@ interface ProductCategorySelectorProps {
 }
 
 export function ProductCategorySelector({ selectedIds, onChange }: ProductCategorySelectorProps) {
+  const searchInputId = useId();
   const [query, setQuery] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
   const [isFocused, setIsFocused] = useState(false);
+  const [known, setKnown] = useState<Record<string, ProductCategory>>({});
 
-  const { categories, createCategory, isCreatingCategory, deleteCategory, isDeletingCategory } =
-    useProductCategories();
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQ(query.trim()), 300);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  const {
+    categories,
+    isLoading,
+    createCategory,
+    isCreatingCategory,
+    deleteCategory,
+    isDeletingCategory,
+  } = useProductCategories({
+    ...(debouncedQ ? { q: debouncedQ } : {}),
+    pageSize: 5,
+    enabled: isFocused,
+  });
+
+  useEffect(() => {
+    if (categories.length === 0) return;
+    setKnown((prev) => {
+      const next = { ...prev };
+      for (const c of categories) next[c.id] = c;
+      return next;
+    });
+  }, [categories]);
+
+  useEffect(() => {
+    const missing = selectedIds.filter((id) => !known[id]);
+    if (missing.length === 0) return;
+    let cancelled = false;
+    void Promise.all(missing.map((id) => productCategoriesApi.get(id).catch(() => null))).then(
+      (rows) => {
+        if (cancelled) return;
+        setKnown((prev) => {
+          const next = { ...prev };
+          for (const row of rows) if (row) next[row.id] = row;
+          return next;
+        });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedIds, known]);
 
   const selectedCategories = useMemo(
-    () => selectedIds.map((id) => categories.find((c) => c.id === id)).filter(Boolean) as typeof categories,
-    [categories, selectedIds],
+    () => selectedIds.map((id) => known[id]).filter(Boolean) as ProductCategory[],
+    [known, selectedIds],
   );
 
   const normalizedQuery = query.trim().toLowerCase();
-  const matches = useMemo(() => {
-    if (!normalizedQuery) return [];
-    return categories.filter((c) => c.name.toLowerCase().includes(normalizedQuery));
-  }, [categories, normalizedQuery]);
-
   const exactMatch = useMemo(
     () => categories.find((c) => c.name.toLowerCase() === normalizedQuery),
     [categories, normalizedQuery],
   );
-
-  const showDropdown = isFocused && normalizedQuery.length > 0;
 
   const addCategory = (id: string) => {
     if (selectedIds.includes(id)) return;
@@ -49,6 +90,7 @@ export function ProductCategorySelector({ selectedIds, onChange }: ProductCatego
     if (!name) return;
     try {
       const created = await createCategory({ name });
+      setKnown((prev) => ({ ...prev, [created.id]: created }));
       onChange([...selectedIds, created.id]);
       setQuery("");
       toast.success(`Kategori "${created.name}" ditambahkan`);
@@ -62,6 +104,11 @@ export function ProductCategorySelector({ selectedIds, onChange }: ProductCatego
     if (!ok) return;
     try {
       await deleteCategory(id);
+      setKnown((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
       onChange(selectedIds.filter((x) => x !== id));
       toast.success(`Kategori "${name}" dihapus`);
     } catch (err) {
@@ -70,7 +117,10 @@ export function ProductCategorySelector({ selectedIds, onChange }: ProductCatego
   };
 
   return (
-    <Field label="Kategori" hint="Cari kategori, pilih yang sudah ada, atau buat baru.">
+    <div className="block">
+      <label htmlFor={searchInputId} className="mb-1.5 block text-sm font-medium">
+        Kategori
+      </label>
       <div className="space-y-2.5">
         {selectedCategories.length > 0 ? (
           <div className="flex flex-wrap gap-2">
@@ -98,6 +148,7 @@ export function ProductCategorySelector({ selectedIds, onChange }: ProductCatego
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
+            id={searchInputId}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onFocus={() => setIsFocused(true)}
@@ -115,11 +166,18 @@ export function ProductCategorySelector({ selectedIds, onChange }: ProductCatego
             disabled={isCreatingCategory || isDeletingCategory}
           />
 
-          {showDropdown && (
+          {isFocused && (
             <div className="absolute z-20 mt-1 w-full rounded-xl border bg-popover p-1 shadow-md">
-              {matches.length > 0 ? (
+              {isLoading ? (
+                <p className="px-3 py-2 text-sm text-muted-foreground">Mencari...</p>
+              ) : categories.length > 0 ? (
                 <div className="max-h-56 overflow-auto">
-                  {matches.map((category) => {
+                  {!normalizedQuery && (
+                    <p className="px-3 py-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      Top 5 kategori
+                    </p>
+                  )}
+                  {categories.map((category) => {
                     const selected = selectedIds.includes(category.id);
                     return (
                       <div
@@ -138,7 +196,9 @@ export function ProductCategorySelector({ selectedIds, onChange }: ProductCatego
                             {selected ? category.name : `Kategori yang sudah ada: ${category.name}`}
                           </span>
                           {selected && (
-                            <span className="ml-auto shrink-0 text-xs text-muted-foreground">Dipilih</span>
+                            <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                              Dipilih
+                            </span>
                           )}
                         </button>
                         <button
@@ -156,7 +216,7 @@ export function ProductCategorySelector({ selectedIds, onChange }: ProductCatego
                     );
                   })}
                 </div>
-              ) : (
+              ) : normalizedQuery ? (
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
@@ -169,9 +229,11 @@ export function ProductCategorySelector({ selectedIds, onChange }: ProductCatego
                     {isCreatingCategory ? "Membuat..." : `+ Kategori Baru: "${query.trim()}"`}
                   </span>
                 </button>
+              ) : (
+                <p className="px-3 py-2 text-sm text-muted-foreground">Belum ada kategori.</p>
               )}
 
-              {matches.length > 0 && !exactMatch && (
+              {normalizedQuery && categories.length > 0 && !exactMatch && (
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
@@ -180,13 +242,18 @@ export function ProductCategorySelector({ selectedIds, onChange }: ProductCatego
                   disabled={isCreatingCategory}
                 >
                   <Plus className="h-3.5 w-3.5 text-muted-foreground" />
-                  <span>{isCreatingCategory ? "Membuat..." : `+ Kategori Baru: "${query.trim()}"`}</span>
+                  <span>
+                    {isCreatingCategory ? "Membuat..." : `+ Kategori Baru: "${query.trim()}"`}
+                  </span>
                 </button>
               )}
             </div>
           )}
         </div>
       </div>
-    </Field>
+      <p className="mt-1 block text-xs text-muted-foreground">
+        Cari kategori, pilih yang sudah ada, atau buat baru.
+      </p>
+    </div>
   );
 }

@@ -6,7 +6,7 @@ import { productCategoriesApi, productsApi, resolveBucketImageUrl } from "@/lib/
 export type ProductListParams = {
   page?: number;
   pageSize?: number;
-  q?: string;
+  q?: string | undefined;
 };
 
 export const productKeys = {
@@ -54,37 +54,39 @@ export function useProduct(id?: string) {
   };
 }
 
-export function useProductCategories() {
+export type ProductCategoryParams = {
+  q?: string | undefined;
+  page?: number;
+  pageSize?: number;
+  enabled?: boolean;
+};
+
+export function useProductCategories(params?: ProductCategoryParams) {
   const queryClient = useQueryClient();
+  const q = params?.q?.trim() || undefined;
+  const page = params?.page ?? 1;
+  const pageSize = params?.pageSize ?? 5;
+  const enabled = params?.enabled ?? true;
 
   const query = useQuery({
-    queryKey: productKeys.categories,
-    queryFn: () => productCategoriesApi.list(),
-    staleTime: 5 * 60 * 1000,
+    queryKey: [...productKeys.categories, { q: q ?? "", page, pageSize }] as const,
+    queryFn: () => productCategoriesApi.list({ q, page, pageSize }),
+    staleTime: 30_000,
     refetchOnWindowFocus: false,
+    enabled,
   });
 
   const createMutation = useMutation({
     mutationFn: (body: { name: string; description?: string | null }) =>
       productCategoriesApi.create(body),
-    onSuccess: (created) => {
-      queryClient.setQueryData(
-        productKeys.categories,
-        (prev: Awaited<ReturnType<typeof productCategoriesApi.list>> | undefined) =>
-          prev ? [...prev, created] : [created],
-      );
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: productKeys.categories });
     },
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => productCategoriesApi.remove(id),
-    onSuccess: (_, deletedId) => {
-      queryClient.setQueryData(
-        productKeys.categories,
-        (prev: Awaited<ReturnType<typeof productCategoriesApi.list>> | undefined) =>
-          prev ? prev.filter((c) => c.id !== deletedId) : prev,
-      );
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: productKeys.categories });
       void queryClient.invalidateQueries({ queryKey: productKeys.lists() });
     },
@@ -153,3 +155,4 @@ export function useProductMutations() {
     isUploadingImages: uploadImagesMutation.isPending,
   };
 }
+

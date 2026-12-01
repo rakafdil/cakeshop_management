@@ -14,6 +14,10 @@ interface SearchableSelectProps {
   onChange: (value: string) => void;
   placeholder?: string;
   emptyText?: string;
+  /** Server-search mode: dipanggil debounced saat query berubah / dropdown dibuka */
+  onSearch?: ((q: string) => void) | undefined;
+  isSearching?: boolean | undefined;
+  disableClientFilter?: boolean;
 }
 
 export function SearchableSelect({
@@ -22,6 +26,9 @@ export function SearchableSelect({
   onChange,
   placeholder = "Cari atau pilih...",
   emptyText = "Data tidak ditemukan",
+  onSearch,
+  isSearching = false,
+  disableClientFilter = false,
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -37,17 +44,29 @@ export function SearchableSelect({
   );
 
   const filtered = useMemo(() => {
+    if (disableClientFilter) return options;
     const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (tokens.length === 0) return options;
     return options.filter((opt) => {
       const target = `${opt.label} ${opt.sublabel ?? ""}`.toLowerCase();
       return tokens.every((token) => target.includes(token));
     });
-  }, [options, query]);
+  }, [options, query, disableClientFilter]);
 
   useEffect(() => {
     setHighlightedIndex(0);
   }, [query, open]);
+
+  useEffect(() => {
+    if (!onSearch || !open) return;
+    const q = query.trim();
+    if (!q) {
+      onSearch("");
+      return;
+    }
+    const t = setTimeout(() => onSearch(q), 300);
+    return () => clearTimeout(t);
+  }, [query, open, onSearch]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -165,10 +184,18 @@ export function SearchableSelect({
           role="listbox"
           className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 max-h-60 overflow-y-auto rounded-2xl border border-border bg-card p-1.5 shadow-lg"
         >
-          {filtered.length === 0 ? (
+          {isSearching ? (
+            <p className="px-3.5 py-6 text-center text-sm text-muted-foreground">Mencari...</p>
+          ) : filtered.length === 0 ? (
             <p className="px-3.5 py-6 text-center text-sm text-muted-foreground">{emptyText}</p>
           ) : (
-            filtered.map((opt, idx) => {
+            <>
+              {onSearch && !query.trim() && (
+                <p className="px-3.5 py-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Top 5
+                </p>
+              )}
+              {filtered.map((opt, idx) => {
               const isSelected = opt.value === value;
               const isHighlighted = idx === highlightedIndex;
               return (
@@ -201,10 +228,13 @@ export function SearchableSelect({
                   {isSelected && <Check className="h-4 w-4 shrink-0 text-accent" />}
                 </button>
               );
-            })
+            })}
+            </>
           )}
         </div>
       )}
     </div>
   );
 }
+
+

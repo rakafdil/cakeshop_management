@@ -1,9 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { Plus, Trash2 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { SectionTitle, inputCls } from "@/components/app-shell";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useTools } from "@/hooks/use-tools";
+import { toolsApi } from "@/lib/endpoints/tools";
 import { uid } from "@/lib/db/logic";
 
 export type ToolLine = {
@@ -19,8 +21,36 @@ interface RecipeToolsSectionProps {
 }
 
 export function RecipeToolsSection({ tools, onChange, returnTo }: RecipeToolsSectionProps) {
-  const toolsQuery = useTools({ pageSize: 100 });
+  const [toolQ, setToolQ] = useState("");
+  const [knownTools, setKnownTools] = useState<Record<string, { id: string; name: string }>>({});
+  const toolsQuery = useTools({ pageSize: 5, q: toolQ || undefined });
   const apiTools = toolsQuery.data?.data ?? [];
+
+  useEffect(() => {
+    if (apiTools.length === 0) return;
+    setKnownTools((prev) => {
+      const next = { ...prev };
+      for (const t of apiTools) next[t.id] = { id: t.id, name: t.name };
+      return next;
+    });
+  }, [apiTools]);
+
+  useEffect(() => {
+    const missing = tools.map((l) => l.toolId).filter((id) => id && !knownTools[id]);
+    if (missing.length === 0) return;
+    let cancelled = false;
+    void Promise.all(missing.map((id) => toolsApi.get(id).catch(() => null))).then((rows) => {
+      if (cancelled) return;
+      setKnownTools((prev) => {
+        const next = { ...prev };
+        for (const row of rows) if (row) next[row.id] = { id: row.id, name: row.name };
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tools, knownTools]);
 
   useEffect(() => {
     if (toolsQuery.error) {
@@ -31,6 +61,16 @@ export function RecipeToolsSection({ tools, onChange, returnTo }: RecipeToolsSec
   const updateLine = (key: string, patch: Partial<ToolLine>) => {
     onChange(tools.map((item) => (item.key === key ? { ...item, ...patch } : item)));
   };
+
+  const toolOptions = useMemo(() => {
+    const base = apiTools.map((t) => ({ value: t.id, label: t.name }));
+    for (const line of tools) {
+      if (!line.toolId || base.some((o) => o.value === line.toolId)) continue;
+      const known = knownTools[line.toolId];
+      if (known) base.unshift({ value: known.id, label: known.name });
+    }
+    return base;
+  }, [apiTools, tools, knownTools]);
 
   return (
     <>
@@ -47,11 +87,8 @@ export function RecipeToolsSection({ tools, onChange, returnTo }: RecipeToolsSec
             </Link>
             <button
               type="button"
-              onClick={() =>
-                onChange([...tools, { key: uid("t"), toolId: apiTools[0]?.id ?? "", quantity: 1 }])
-              }
-              disabled={toolsQuery.isLoading}
-              className="flex items-center gap-1 text-sm font-medium text-accent disabled:opacity-50"
+              onClick={() => onChange([...tools, { key: uid("t"), toolId: "", quantity: 1 }])}
+              className="flex items-center gap-1 text-sm font-medium text-accent"
             >
               <Plus className="h-4 w-4" />
               Alat
@@ -66,20 +103,18 @@ export function RecipeToolsSection({ tools, onChange, returnTo }: RecipeToolsSec
         {tools.length === 0 && <p className="text-sm text-muted-foreground">Belum ada alat.</p>}
         {tools.map((t) => (
           <div key={t.key} className="flex gap-2">
-            <select
-              value={t.toolId}
-              onChange={(e) => updateLine(t.key, { toolId: e.target.value })}
-              className={`${inputCls} flex-3`}
-            >
-              <option value="" disabled>
-                {toolsQuery.isLoading ? "Memuat alat..." : "Pilih alat..."}
-              </option>
-              {apiTools.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name}
-                </option>
-              ))}
-            </select>
+            <div className="flex-[3]">
+              <SearchableSelect
+                value={t.toolId}
+                onChange={(nextToolId) => updateLine(t.key, { toolId: nextToolId })}
+                options={toolOptions}
+                placeholder="Cari alat..."
+                emptyText="Alat tidak ditemukan"
+                onSearch={setToolQ}
+                isSearching={toolsQuery.isLoading}
+                disableClientFilter
+              />
+            </div>
             <input
               type="number"
               min={1}

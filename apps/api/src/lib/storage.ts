@@ -47,6 +47,17 @@ function getS3Client(): S3Client {
   return s3Client;
 }
 
+function getStorageResponseHeaders(error: unknown): Record<string, string> {
+  const headers = (error as any)?.$response?.headers;
+  const names = ['server', 'cf-ray', 'via', 'x-amz-request-id', 'x-amz-id-2', 'x-request-id'];
+  return Object.fromEntries(
+    names.flatMap((name) => {
+      const value = typeof headers?.get === 'function' ? headers.get(name) : headers?.[name];
+      return typeof value === 'string' ? [[name, value]] : [];
+    }),
+  );
+}
+
 export async function uploadProductImage(file: File): Promise<{ key: string; url: string }> {
   const ext = ALLOWED_MIME_TYPES[file.type];
   if (!ext) {
@@ -69,17 +80,19 @@ export async function uploadProductImage(file: File): Promise<{ key: string; url
       }),
     );
 
+  const maxAttempts = 5;
   let lastErr: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
       await put();
       lastErr = undefined;
       break;
     } catch (err) {
       lastErr = err;
-      // Reset singleton client on failure; transient 403/signature/client-state issues can recover.
       s3Client = null;
-      if (attempt === 0) continue;
+      if (attempt < maxAttempts - 1) {
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+      }
     }
   }
 
@@ -110,6 +123,7 @@ export async function uploadProductImage(file: File): Promise<{ key: string; url
       requestId: meta?.requestId,
       cfId: meta?.cfId,
       extendedRequestId: meta?.extendedRequestId,
+      responseHeaders: getStorageResponseHeaders(err),
       bodyText: bodyText?.slice(0, 500),
     });
     throw new ApiError(
@@ -119,15 +133,21 @@ export async function uploadProductImage(file: File): Promise<{ key: string; url
     );
   }
 
-  const publicBase = env.S3_PUBLIC_BASE_URL?.trim().replace(/\/+$/, '');
-  // Neon/S3 public URL format: <publicBase>/<bucket>/<key>
-  const bucketPrefix = bucket_name ? `/${bucket_name}` : '';
-  const baseHasBucket = bucketPrefix && publicBase?.endsWith(bucketPrefix);
-  const url = publicBase
-    ? `${publicBase}${baseHasBucket ? '' : bucketPrefix}/${key}`
-    : `/api/products/images/${key}`;
+  return { key, url: buildProductImageUrl(key, env.S3_PUBLIC_BASE_URL, bucket_name) };
+}
 
-  return { key, url };
+export function buildProductImageUrl(
+  key: string,
+  publicBaseUrl?: string,
+  bucketName?: string,
+): string {
+  const publicBase = publicBaseUrl?.trim().replace(/\/+$/, '');
+  const normalizedKey = key.replace(/^\/+/, '');
+  if (!publicBase) return `/api/products/images/${normalizedKey}`;
+
+  const bucketPrefix = bucketName ? `/${bucketName}` : '';
+  const baseHasBucket = bucketPrefix && publicBase.endsWith(bucketPrefix);
+  return `${publicBase}${baseHasBucket ? '' : bucketPrefix}/${normalizedKey}`;
 }
 
 export async function getProductImage(
@@ -141,7 +161,7 @@ export async function getProductImage(
   try {
     const res = await getS3Client().send(
       new GetObjectCommand({
-        Bucket: env.S3_BUCKET_NAME,
+        Bucket: bucket_name,
         Key: normalized,
       }),
     );
@@ -157,7 +177,27 @@ export async function getProductImage(
     };
   } catch (err) {
     if (err instanceof ApiError) throw err;
-    throw notFound('Gambar tidak ditemukan');
+    const anyErr = err as any;
+    const meta = anyErr?.$metadata;
+    const code = anyErr?.Code ?? anyErr?.code;
+    if (meta?.httpStatusCode === 404 || code === 'NoSuchKey' || code === 'NotFound') {
+      throw notFound('Gambar tidak ditemukan');
+    }
+
+    console.error('[storage] getProductImage failed:', {
+      name: anyErr?.name,
+      code,
+      httpStatus: meta?.httpStatusCode,
+      requestId: meta?.requestId,
+      cfId: meta?.cfId,
+      extendedRequestId: meta?.extendedRequestId,
+      responseHeaders: getStorageResponseHeaders(err),
+    });
+    throw new ApiError(
+      502,
+      'INTERNAL_ERROR',
+      `Gagal mengambil gambar dari storage${meta?.httpStatusCode ? ` (HTTP ${meta.httpStatusCode})` : ''}`,
+    );
   }
 }
 

@@ -65,7 +65,43 @@ async function main() {
   fd.append("file", new Blob([png], {type:"image/png"}), "smoke.png");
   const up = await step("POST /api/products/upload-image", () => req("/api/products/upload-image", { method:"POST", body: fd }));
   const imageUrl = up.body?.data?.url;
+  const imageKey = up.body?.data?.key;
 
+  if (!up.ok || !imageUrl || !imageKey) {
+    if (up.ok) {
+      const invalidUpload = {
+        name: "POST /api/products/upload-image response",
+        status: 500,
+        ok: false,
+        body: "Upload response is missing the image URL or object key",
+      };
+      log(invalidUpload.name, invalidUpload);
+      results.push(invalidUpload);
+    }
+    const failed = results.filter((r) => !r.ok);
+    console.log(`\n${results.length - failed.length}/${results.length} passed`);
+    process.exitCode = 1;
+    return;
+  }
+
+  if (imageUrl && imageKey) {
+    await step("GET uploaded image URL", async () => {
+      const objectUrl = new URL(imageUrl, API);
+      const response = await fetch(objectUrl);
+      const image = await response.arrayBuffer();
+      const matchesKey = objectUrl.pathname.endsWith(`/${imageKey}`);
+      const matchesUpload = Buffer.from(image).equals(png);
+      return {
+        status: response.status,
+        ok: response.ok && matchesKey && matchesUpload,
+        body: response.ok && matchesKey && matchesUpload
+          ? `Fetched ${image.byteLength} bytes identical to uploaded object`
+          : "Fetched image differs from the uploaded bytes or key",
+      };
+    });
+  }
+
+  const canonicalImageUrl = imageUrl ? new URL(imageUrl, API).href : null;
   const created = await step("POST /api/products", () => req("/api/products", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({
     name: `Smoke Test ${Date.now()}`,
     description: "smoke test - safe to delete",
@@ -73,10 +109,41 @@ async function main() {
     productionType: "unit",
     fulfillmentType: "pre_order",
     marketSegment: "everyday_budget",
-    imageUrl: imageUrl ?? null,
-    imageUrls: imageUrl ? [imageUrl] : [],
+    basePrice: "0",
+    imageUrl: canonicalImageUrl,
+    imageUrls: canonicalImageUrl ? [canonicalImageUrl] : [],
   })}));
   const id = created.body?.data?.id;
+
+  if (imageUrl && id) {
+    const savedProduct = created.body?.data;
+    const urlMatches =
+      savedProduct?.imageUrl === canonicalImageUrl &&
+      savedProduct?.imageUrls?.[0] === canonicalImageUrl;
+    const verification = {
+      name: "POST /api/products stores the uploaded image URL",
+      status: urlMatches ? 200 : 500,
+      ok: urlMatches,
+      body: urlMatches
+        ? "imageUrl and imageUrls match the uploaded object URL"
+        : JSON.stringify({ expectedUrl: canonicalImageUrl, imageUrl: savedProduct?.imageUrl, imageUrls: savedProduct?.imageUrls }),
+    };
+    log(verification.name, verification);
+    results.push(verification);
+
+    await step("GET database imageUrl returns the uploaded object", async () => {
+      const response = await fetch(savedProduct.imageUrl);
+      const image = await response.arrayBuffer();
+      const matchesUpload = Buffer.from(image).equals(png);
+      return {
+        status: response.status,
+        ok: response.ok && matchesUpload,
+        body: response.ok && matchesUpload
+          ? `Fetched ${image.byteLength} bytes identical to uploaded object`
+          : "Database imageUrl did not return the uploaded bytes",
+      };
+    });
+  }
 
   if (id) {
     await step(`GET /api/products/${id}`, () => req(`/api/products/${id}`));

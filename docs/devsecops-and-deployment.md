@@ -207,7 +207,7 @@ Configure the following in **GitHub → Settings → Secrets and variables → A
 | **Secret** | `AWS_ACCESS_KEY_ID` | Access key for S3-compatible product image storage |
 | **Secret** | `AWS_SECRET_ACCESS_KEY` | Secret key for S3-compatible product image storage |
 | **Secret** | `S3_BUCKET_NAME` | Bucket name for product images (e.g. `katalog`) |
-| **Secret** | `S3_PUBLIC_BASE_URL` | Public base URL for product image reads |
+| **Secret** | `S3_PUBLIC_BASE_URL` | Public S3-compatible URL base; API adds `/<bucket>/<key>` unless the base already ends in the bucket name. Never use the private S3 API endpoint. Leave empty to serve images through the API proxy. |
 | **Secret** | `CLOUDFLARE_API_TOKEN` | Cloudflare API token with Workers edit permissions |
 | **Secret** | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
 | **Secret** | `VERCEL_TOKEN` | Vercel personal/team access token |
@@ -215,7 +215,11 @@ Configure the following in **GitHub → Settings → Secrets and variables → A
 | **Secret** | `VERCEL_PROJECT_ID` | Vercel project ID for `apps/web` |
 | **Variable** | `VITE_API_URL` | Deployed API Worker URL (e.g. `https://cakeshop-api.<subdomain>.workers.dev`) |
 
-*(Also ensure `DATABASE_URL` and `AWS_*` storage variables for `apps/web` are configured in the Vercel project environment settings.)*
+The dashboard uses the API upload response as the canonical image URL; it does not need a separate `VITE_STORAGE_PUBLIC_URL`. The API Worker secrets above control the public bucket URL in all environments.
+
+Also ensure `DATABASE_URL` and `AWS_*` storage variables for `apps/web` are configured in the Vercel project environment settings.
+
+For the production upload incident timeline, verified behavior, and unresolved 403 follow-up, see [production-incident-2026-11-30-upload-api.md](./production-incident-2026-11-30-upload-api.md).
 
 ---
 

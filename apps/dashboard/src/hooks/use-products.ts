@@ -108,16 +108,18 @@ export function useProductMutations() {
   const queryClient = useQueryClient();
 
   const uploadImagesMutation = useMutation({
-    mutationFn: (items: ProductImageItem[]) =>
-      Promise.all(
-        items.map(async (item) => {
-          if (item.kind === "uploaded") {
-            return item.url;
-          }
-          const uploaded = await productsApi.uploadImage(item.file);
-          return resolveBucketImageUrl(uploaded);
-        }),
-      ),
+    mutationFn: async (items: ProductImageItem[]) => {
+      const urls: string[] = [];
+      for (const item of items) {
+        if (item.kind === "uploaded") {
+          urls.push(item.url);
+          continue;
+        }
+        const uploaded = await productsApi.uploadImage(item.file);
+        urls.push(resolveBucketImageUrl(uploaded));
+      }
+      return urls;
+    },
   });
 
   const createMutation = useMutation({

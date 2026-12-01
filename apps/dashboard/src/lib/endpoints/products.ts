@@ -14,23 +14,8 @@ export type UploadedImage = {
   url: string;
 };
 
-/**
- * Mengubah response upload menjadi URL publik bucket object storage.
- * Jika VITE_STORAGE_PUBLIC_URL diset dan `key` tersedia, URL akan diarahkan langsung ke bucket.
- */
+/** Keep the API-generated object URL canonical; only resolve relative proxy URLs to the API host. */
 export function resolveBucketImageUrl(uploaded: UploadedImage): string {
-  const bucketPublicUrl = (
-    import.meta.env["VITE_STORAGE_PUBLIC_URL"] as string | undefined
-  )?.trim();
-
-  if (bucketPublicUrl && uploaded.key) {
-    return `${bucketPublicUrl.replace(/\/$/, "")}/${uploaded.key.replace(/^\//, "")}`;
-  }
-
-  if (/^https?:\/\//i.test(uploaded.url)) {
-    return uploaded.url;
-  }
-
   return resolveApiAssetUrl(uploaded.url) ?? uploaded.url;
 }
 

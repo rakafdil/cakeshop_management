@@ -110,6 +110,7 @@
         "typescript-eslint": "^8.56.1",
         "vite": "8.1.5",
         "vitest": "^4.1.10",
+        "wrangler": "^4.168.0",
       },
     },
     "apps/web": {

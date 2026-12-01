@@ -193,7 +193,7 @@ export function ProductCategorySelector({ selectedIds, onChange }: ProductCatego
                         >
                           <Plus className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                           <span className="truncate">
-                            {selected ? category.name : `Kategori yang sudah ada: ${category.name}`}
+                            {category.name}
                           </span>
                           {selected && (
                             <span className="ml-auto shrink-0 text-xs text-muted-foreground">
@@ -226,7 +226,7 @@ export function ProductCategorySelector({ selectedIds, onChange }: ProductCatego
                 >
                   <Plus className="h-3.5 w-3.5 text-muted-foreground" />
                   <span>
-                    {isCreatingCategory ? "Membuat..." : `+ Kategori Baru: "${query.trim()}"`}
+                    {isCreatingCategory ? "Membuat..." : `Kategori Baru: "${query.trim()}"`}
                   </span>
                 </button>
               ) : (
@@ -243,7 +243,7 @@ export function ProductCategorySelector({ selectedIds, onChange }: ProductCatego
                 >
                   <Plus className="h-3.5 w-3.5 text-muted-foreground" />
                   <span>
-                    {isCreatingCategory ? "Membuat..." : `+ Kategori Baru: "${query.trim()}"`}
+                    {isCreatingCategory ? "Membuat..." : `Kategori Baru: "${query.trim()}"`}
                   </span>
                 </button>
               )}

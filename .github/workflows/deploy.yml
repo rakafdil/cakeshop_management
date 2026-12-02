@@ -95,7 +95,7 @@ jobs:
       - name: Build Dashboard
         run: bun --filter @bakery/dashboard build
         env:
-          VITE_API_URL: ${{ vars.VITE_API_URL }}
+          VITE_API_URL: ${{ secrets.VITE_API_URL }}
 
       - name: Deploy Dashboard Worker
         uses: cloudflare/wrangler-action@v3

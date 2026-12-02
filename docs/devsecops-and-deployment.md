@@ -213,7 +213,7 @@ Configure the following in **GitHub → Settings → Secrets and variables → A
 | **Secret** | `VERCEL_TOKEN` | Vercel personal/team access token |
 | **Secret** | `VERCEL_ORG_ID` | Vercel organization/team ID |
 | **Secret** | `VERCEL_PROJECT_ID` | Vercel project ID for `apps/web` |
-| **Variable** | `VITE_API_URL` | Deployed API Worker URL (e.g. `https://cakeshop-api.<subdomain>.workers.dev`) |
+| **Secret** | `VITE_API_URL` | Deployed API Worker URL embedded in the dashboard build (e.g. `https://cakeshop-api.<subdomain>.workers.dev`) |
 
 The dashboard uses the API upload response as the canonical image URL; it does not need a separate `VITE_STORAGE_PUBLIC_URL`. The API Worker secrets above control the public bucket URL in all environments.
 

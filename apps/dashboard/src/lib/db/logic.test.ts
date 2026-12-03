@@ -74,4 +74,17 @@ describe("business rules", () => {
     expect(result.hpp).toBe(0);
     expect(result.materialCost).toBe(0);
   });
+
+  it("konversi spesifik bahan diutamakan dari konversi global", () => {
+    const db = fresh();
+    db.uom.push({ id: "pcs", name: "Pieces", symbol: "pcs", type: "count" });
+    db.uomConversion.push({
+      id: "cv-egg",
+      ingredientId: "i4",
+      fromUomId: "pcs",
+      toUomId: "kg",
+      conversionFactor: 0.06,
+    });
+    expect(convert(db, 10, "pcs", "kg", "i4")).toBeCloseTo(0.6);
+  });
 });

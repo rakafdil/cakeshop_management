@@ -20,6 +20,7 @@ import {
   ingredientPriceHistoryRoutes,
   productCategoriesRoutes,
   uomRoutes,
+  uomConversionRoutes,
   toolRoutes,
   laborRateRoutes,
 } from "./modules/catalog/catalog.routes";
@@ -124,6 +125,7 @@ app.route("/api/recipes", recipesRoutes);
 app.route("/api/ingredients", ingredientsRoutes);
 app.route("/api/ingredients", ingredientPriceHistoryRoutes);
 app.route("/api/uoms", uomRoutes);
+app.route("/api/uom-conversions", uomConversionRoutes);
 app.route("/api/tools", toolRoutes);
 app.route("/api/labor-rates", laborRateRoutes);
 

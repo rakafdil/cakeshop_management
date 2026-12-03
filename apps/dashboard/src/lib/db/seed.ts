@@ -34,8 +34,8 @@ export const seed: Db = {
     { id: "pcs", name: "Butir/Pcs", symbol: "pcs", type: "count" },
   ],
   uomConversion: [
-    { id: "cv1", fromUomId: "g", toUomId: "kg", conversionFactor: 0.001 },
-    { id: "cv2", fromUomId: "ml", toUomId: "l", conversionFactor: 0.001 },
+    { id: "cv1", ingredientId: null, fromUomId: "g", toUomId: "kg", conversionFactor: 0.001 },
+    { id: "cv2", ingredientId: null, fromUomId: "ml", toUomId: "l", conversionFactor: 0.001 },
   ],
   tool: [
     { id: "t1", name: "Oven Deck", purchaseCost: 12000000, usefulLife: 3000 },

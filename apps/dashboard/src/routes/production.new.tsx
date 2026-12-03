@@ -23,7 +23,7 @@ function NewProduction() {
   const n = Number(qty) || 0;
   const needs = db.recipeIngredient.filter((ri) => ri.recipeId === recipeId).map((ri) => {
     const ing = db.ingredient.find((i) => i.id === ri.ingredientId)!;
-    const need = convert(db, ri.quantity, ri.uomId, ing.purchaseUomId) * n;
+    const need = convert(db, ri.quantity, ri.uomId, ing.purchaseUomId, ing.id) * n;
     return { ing, need, uom: db.uom.find((u) => u.id === ing.purchaseUomId)?.symbol ?? "", short: need > ing.currentStock };
   });
   const shortage = needs.some((x) => x.short);

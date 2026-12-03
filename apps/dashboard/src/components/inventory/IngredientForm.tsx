@@ -6,11 +6,16 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   useAddIngredientPrice,
   useCreateIngredient,
+  useCreateUomConversion,
+  useDeleteUomConversion,
   useIngredient,
+  useUomConversions,
   useUoms,
   useUpdateIngredient,
+  useUpdateUomConversion,
 } from "@/hooks/use-ingredients";
 import { uomsApi } from "@/lib/endpoints/ingredients";
+import { rupiah } from "@/lib/db/labels";
 import { formatThousands, type InventoryFormProps, sanitizeDigits } from "./inventory-form.types";
 
 export function IngredientForm({ id, formId, returnTo, onStatusChange }: InventoryFormProps) {
@@ -21,30 +26,47 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
   const [uomId, setUomId] = useState("");
   const [min, setMin] = useState("");
   const [stock, setStock] = useState("");
-  const [price, setPrice] = useState("");
+  const [priceTotal, setPriceTotal] = useState("");
+  const [priceQty, setPriceQty] = useState("1");
   const [active, setActive] = useState(true);
   const [uomQ, setUomQ] = useState("");
-  const [knownUoms, setKnownUoms] = useState<Record<string, { id: string; name: string; symbol: string }>>({});
+  const [convTargetUomId, setConvTargetUomId] = useState("");
+  const [convFactor, setConvFactor] = useState("");
+  const [convHydratedId, setConvHydratedId] = useState<string | undefined>(undefined);
+  const [knownUoms, setKnownUoms] = useState<Record<string, { id: string; name: string; symbol: string; type?: string }>>({});
 
   const uomsQuery = useUoms({ q: uomQ || undefined, pageSize: 5 });
+  const allUomsQuery = useUoms({ pageSize: 100 });
   const ingredientQuery = useIngredient(id);
+  const conversionsQuery = useUomConversions(id ? { ingredientId: id, pageSize: 100 } : {}, Boolean(id));
   const createMutation = useCreateIngredient();
   const updateMutation = useUpdateIngredient();
   const addPriceMutation = useAddIngredientPrice();
+  const createConversionMutation = useCreateUomConversion();
+  const updateConversionMutation = useUpdateUomConversion();
+  const deleteConversionMutation = useDeleteUomConversion();
 
   const uoms = uomsQuery.data?.data ?? [];
+  const allUoms = allUomsQuery.data?.data ?? [];
   useEffect(() => {
-    if (uoms.length === 0) return;
+    if (uoms.length === 0 && allUoms.length === 0) return;
     setKnownUoms((prev) => {
       const next = { ...prev };
-      for (const u of uoms) next[u.id] = { id: u.id, name: u.name, symbol: u.symbol };
+      for (const u of [...allUoms, ...uoms]) next[u.id] = { id: u.id, name: u.name, symbol: u.symbol, type: u.type };
       return next;
     });
-  }, [uoms]);
+  }, [uoms, allUoms]);
   const ex = ingredientQuery.data;
   const effectiveUomId = uomId || uoms[0]?.id || "";
-  const selectedUom = knownUoms[effectiveUomId] ?? uoms.find((u) => u.id === effectiveUomId);
+  const selectedUom = knownUoms[effectiveUomId] ?? [...allUoms, ...uoms].find((u) => u.id === effectiveUomId);
   const unitSymbol = selectedUom?.symbol ?? "satuan";
+  const isCountUom = selectedUom?.type === "count";
+  const weightVolumeUoms = allUoms.filter((u) => u.type === "weight" || u.type === "volume");
+  const existingConversion = conversionsQuery.data?.data?.[0];
+  const totalNum = Number(priceTotal);
+  const qtyNum = Number(priceQty);
+  const perUnitPrice =
+    totalNum > 0 && Number.isFinite(qtyNum) && qtyNum > 0 ? totalNum / qtyNum : null;
 
   useEffect(() => {
     if (!effectiveUomId || knownUoms[effectiveUomId]) return;
@@ -60,8 +82,17 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
     };
   }, [effectiveUomId, knownUoms]);
 
-  const loading = uomsQuery.isLoading || (Boolean(id) && ingredientQuery.isLoading);
-  const saving = createMutation.isPending || updateMutation.isPending || addPriceMutation.isPending;
+  const loading =
+    uomsQuery.isLoading ||
+    allUomsQuery.isLoading ||
+    (Boolean(id) && (ingredientQuery.isLoading || conversionsQuery.isLoading));
+  const saving =
+    createMutation.isPending ||
+    updateMutation.isPending ||
+    addPriceMutation.isPending ||
+    createConversionMutation.isPending ||
+    updateConversionMutation.isPending ||
+    deleteConversionMutation.isPending;
 
   useEffect(() => {
     onStatusChange({ loading, saving });
@@ -74,8 +105,12 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
       setUomId("");
       setMin("");
       setStock("");
-      setPrice("");
+      setPriceTotal("");
+      setPriceQty("1");
       setActive(true);
+      setConvTargetUomId("");
+      setConvFactor("");
+      setConvHydratedId(undefined);
       return;
     }
     if (ex && hydratedId !== ex.id) {
@@ -86,6 +121,28 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
       setHydratedId(ex.id);
     }
   }, [id, ex, hydratedId]);
+
+  useEffect(() => {
+    if (!id) return;
+    if (conversionsQuery.isLoading) return;
+    if (existingConversion && convHydratedId !== existingConversion.id) {
+      setConvTargetUomId(existingConversion.toUomId);
+      setConvFactor(String(existingConversion.conversionFactor));
+      setConvHydratedId(existingConversion.id);
+      return;
+    }
+    if (!existingConversion && convHydratedId === undefined) {
+      setConvHydratedId("__none__");
+    }
+  }, [id, conversionsQuery.isLoading, existingConversion, convHydratedId]);
+
+  useEffect(() => {
+    if (!isCountUom) return;
+    if (convTargetUomId) return;
+    const gram = weightVolumeUoms.find((u) => u.symbol === "g" || u.symbol === "gr");
+    const fallback = gram ?? weightVolumeUoms[0];
+    if (fallback) setConvTargetUomId(fallback.id);
+  }, [isCountUom, convTargetUomId, weightVolumeUoms]);
 
   useEffect(() => {
     const error = uomsQuery.error ?? ingredientQuery.error;
@@ -102,6 +159,21 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
     if (!effectiveUomId) {
       toast.error("Satuan beli wajib dipilih");
       return;
+    }
+
+    const convFactorNum = Number(convFactor);
+    const hasConvFactor = convFactor.trim() !== "";
+    const hasConvTarget = convTargetUomId.trim() !== "";
+    const wantsConversion = isCountUom && (hasConvFactor || hasConvTarget);
+    if (wantsConversion) {
+      if (!hasConvTarget) {
+        toast.error("Satuan konversi wajib dipilih");
+        return;
+      }
+      if (!Number.isFinite(convFactorNum) || convFactorNum <= 0) {
+        toast.error("Nilai konversi harus lebih dari 0");
+        return;
+      }
     }
 
     try {
@@ -123,11 +195,34 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
             isActive: true,
           });
 
-      if (price && Number(price) > 0) {
+      const total = Number(priceTotal);
+      const qty = Number(priceQty);
+      if (priceTotal && total > 0) {
+        if (!Number.isFinite(qty) || qty <= 0) {
+          toast.error("Jumlah satuan harga harus lebih dari 0");
+          return;
+        }
+        const perUnit = total / qty;
         await addPriceMutation.mutateAsync({
           id: response.id,
-          body: { price },
+          body: { price: String(Number(perUnit.toFixed(6))) },
         });
+      }
+
+      if (wantsConversion) {
+        const payload = {
+          ingredientId: response.id,
+          fromUomId: effectiveUomId,
+          toUomId: convTargetUomId,
+          conversionFactor: String(convFactorNum),
+        };
+        if (existingConversion) {
+          await updateConversionMutation.mutateAsync({ id: existingConversion.id, body: payload });
+        } else {
+          await createConversionMutation.mutateAsync(payload);
+        }
+      } else if (existingConversion) {
+        await deleteConversionMutation.mutateAsync(existingConversion.id);
       }
 
       toast.success("Bahan disimpan");
@@ -192,6 +287,36 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
             disableClientFilter
           />
         </Field>
+
+        {isCountUom && (
+          <Field
+            label={`Konversi 1 ${unitSymbol}`}
+            hint="Opsional. Isi jika 1 pcs punya berat/volume tertentu (mis. 1 pcs = 200 g). Kosongkan untuk barang yang memang dihitung pcs (plastik, wadah, dll)."
+          >
+            <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
+              <span className="shrink-0 text-sm text-muted-foreground">1 {unitSymbol} =</span>
+              <input
+                type="number"
+                step="any"
+                min={0}
+                placeholder="200"
+                value={convFactor}
+                onChange={(e) => setConvFactor(e.target.value)}
+                className={`${inputCls} tabular-nums`}
+              />
+              <SearchableSelect
+                value={convTargetUomId}
+                onChange={setConvTargetUomId}
+                placeholder="Pilih satuan..."
+                emptyText="Satuan tidak ditemukan"
+                options={weightVolumeUoms.map((u) => ({
+                  value: u.id,
+                  label: `${u.name} (${u.symbol})`,
+                }))}
+              />
+            </div>
+          </Field>
+        )}
       </Card>
 
       <Card className="space-y-4">
@@ -205,28 +330,51 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
         </div>
 
         <Field
-          label={`Harga per ${unitSymbol}`}
+          label="Harga beli"
           hint={
             ex
-              ? "Isi hanya jika ingin mencatat perubahan harga beli terbaru."
-              : "Masukkan harga beli untuk 1 satuan penuh."
+              ? "Isi hanya jika ingin mencatat perubahan harga beli terbaru. Harga akan dihitung per 1 satuan."
+              : "Contoh: Rp40.000 untuk 20 g, sistem akan menghitung harga per g."
           }
         >
-          <div className="relative">
-            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">
-              Rp
-            </span>
-            <input
-              type="text"
-              inputMode="numeric"
-              placeholder="0"
-              value={formatThousands(price)}
-              onChange={(e) => setPrice(sanitizeDigits(e.target.value))}
-              className={`${inputCls} pl-10 pr-20 font-semibold tabular-nums`}
-            />
-            <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-              / {unitSymbol}
-            </span>
+          <div className="space-y-2">
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">
+                Rp
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                placeholder="0"
+                value={formatThousands(priceTotal)}
+                onChange={(e) => setPriceTotal(sanitizeDigits(e.target.value))}
+                className={`${inputCls} pl-10 font-semibold tabular-nums`}
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="shrink-0 text-sm text-muted-foreground">untuk</span>
+              <div className="relative flex-1">
+                <input
+                  type="number"
+                  step="any"
+                  min={0}
+                  placeholder="1"
+                  value={priceQty}
+                  onChange={(e) => setPriceQty(e.target.value)}
+                  className={`${inputCls} pr-16 tabular-nums`}
+                />
+                <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-medium text-muted-foreground">
+                  {unitSymbol}
+                </span>
+              </div>
+            </div>
+
+            {perUnitPrice != null && (
+              <p className="text-xs text-muted-foreground">
+                = <span className="font-semibold text-foreground">{rupiah(perUnitPrice)}</span> / {unitSymbol}
+              </p>
+            )}
           </div>
         </Field>
       </Card>

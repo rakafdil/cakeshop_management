@@ -61,6 +61,7 @@ export type Product = {
 export type Uom = { id: string; name: string; symbol: string; type: "weight" | "volume" | "count" };
 export type UomConversion = {
   id: string;
+  ingredientId: string | null;
   fromUomId: string;
   toUomId: string;
   conversionFactor: number;

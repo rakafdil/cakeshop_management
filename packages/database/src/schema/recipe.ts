@@ -15,11 +15,14 @@ export const uom = pgTable('uom', {
 
 export const uomConversion = pgTable('uom_conversion', {
   id: uuid('id').primaryKey().defaultRandom(),
+  ingredientId: uuid('ingredient_id').references(() => ingredient.id, { onDelete: 'cascade' }),
   fromUomId: uuid('from_uom_id').notNull().references(() => uom.id, { onDelete: 'restrict' }),
   toUomId: uuid('to_uom_id').notNull().references(() => uom.id, { onDelete: 'restrict' }),
   conversionFactor: decimal('conversion_factor', { precision: 18, scale: 8 }).notNull(),
 }, (t) => [
-  unique().on(t.fromUomId, t.toUomId),
+  uniqueIndex('uq_uom_conversion_global').on(t.fromUomId, t.toUomId).where(sql`${t.ingredientId} IS NULL`),
+  uniqueIndex('uq_uom_conversion_ingredient').on(t.ingredientId, t.fromUomId, t.toUomId).where(sql`${t.ingredientId} IS NOT NULL`),
+  index('idx_uom_conversion_ingredient').on(t.ingredientId),
   index('idx_uom_conversion_to').on(t.toUomId),
   check('ck_uom_conversion_factor', sql`${t.conversionFactor} > 0`),
 ]);

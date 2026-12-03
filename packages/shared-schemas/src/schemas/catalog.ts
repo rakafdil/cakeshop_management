@@ -74,16 +74,17 @@ export const CreateUomSchema = createInsertSchema(uom, {
 
 export const UpdateUomSchema = CreateUomSchema.partial();
 
-// uom_conversion belum punya endpoint (bagian 13); dipakai saat konversi unit
-// resep -> unit pembelian.
+// uom_conversion: konversi global (ingredientId null) atau spesifik per bahan.
 export const UomConversionSchema = createSelectSchema(uomConversion);
 
 export const CreateUomConversionSchema = createInsertSchema(uomConversion, {
+  ingredientId: () => uuidField("Ingredient ID").optional().nullable(),
   fromUomId: () => uuidField("From UOM ID"),
   toUomId: () => uuidField("To UOM ID"),
   conversionFactor: () => positiveDecimalString("Faktor konversi"),
 })
   .pick({
+    ingredientId: true,
     fromUomId: true,
     toUomId: true,
     conversionFactor: true,
@@ -92,6 +93,22 @@ export const CreateUomConversionSchema = createInsertSchema(uomConversion, {
     message: "UOM asal dan tujuan tidak boleh sama",
     path: ["toUomId"],
   });
+
+export const UpdateUomConversionSchema = z
+  .object({
+    ingredientId: uuidField("Ingredient ID").optional().nullable(),
+    fromUomId: uuidField("From UOM ID"),
+    toUomId: uuidField("To UOM ID"),
+    conversionFactor: positiveDecimalString("Faktor konversi"),
+  })
+  .partial()
+  .refine((data) => !data.fromUomId || !data.toUomId || data.fromUomId !== data.toUomId, {
+    message: "UOM asal dan tujuan tidak boleh sama",
+    path: ["toUomId"],
+  });
+
+export const UomConversionResponseSchema = itemResponse(UomConversionSchema);
+export const UomConversionListResponseSchema = listResponse(UomConversionSchema);
 
 // ---------------------------------------------------------------------------
 // 5.6 Tool
@@ -466,6 +483,9 @@ export type UomResponse = z.infer<typeof UomResponseSchema>;
 export type UomListResponse = z.infer<typeof UomListResponseSchema>;
 export type UomConversionDto = z.infer<typeof UomConversionSchema>;
 export type CreateUomConversionDto = z.infer<typeof CreateUomConversionSchema>;
+export type UpdateUomConversionDto = z.infer<typeof UpdateUomConversionSchema>;
+export type UomConversionResponse = z.infer<typeof UomConversionResponseSchema>;
+export type UomConversionListResponse = z.infer<typeof UomConversionListResponseSchema>;
 
 // Tool
 export type ToolDto = z.infer<typeof ToolSchema>;

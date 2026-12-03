@@ -9,6 +9,10 @@ import type {
   IngredientPriceHistoryResponse,
   CreateIngredientPriceHistoryInput,
   UomListResponse,
+  UomConversionListResponse,
+  UomConversionResponse,
+  CreateUomConversionDto,
+  UpdateUomConversionDto,
 } from "@bakery/shared-schemas";
 
 export type ListQuery = { page?: number; pageSize?: number; q?: string | undefined };
@@ -47,6 +51,28 @@ export const uomsApi = {
       })
       .then((r) => r.data),
   get: (id: string) =>
-    http.get<{ data: { id: string; name: string; symbol: string } }>(`/uoms/${id}`).then((r) => r.data.data),
+    http
+      .get<{ data: { id: string; name: string; symbol: string; type: string } }>(`/uoms/${id}`)
+      .then((r) => r.data.data),
+};
+
+export type UomConversionListQuery = {
+  page?: number;
+  pageSize?: number;
+  ingredientId?: string;
+  fromUomId?: string;
+  toUomId?: string;
+};
+
+export const uomConversionsApi = {
+  list: (params: UomConversionListQuery = {}, signal?: AbortSignal) =>
+    http
+      .get<UomConversionListResponse>("/uom-conversions", signal ? { params, signal } : { params })
+      .then((r) => r.data),
+  create: (body: CreateUomConversionDto) =>
+    http.post<UomConversionResponse>("/uom-conversions", body).then((r) => r.data.data),
+  update: (id: string, body: UpdateUomConversionDto) =>
+    http.patch<UomConversionResponse>(`/uom-conversions/${id}`, body).then((r) => r.data.data),
+  remove: (id: string) => http.delete(`/uom-conversions/${id}`).then(() => undefined),
 };
 

@@ -4,13 +4,41 @@ export const uid = (p = "id") => `${p}-${Math.random().toString(36).slice(2, 9)}
 export const nowIso = () => new Date().toISOString();
 export const today = () => new Date().toISOString().slice(0, 10);
 
-/** Convert a quantity between units using uom_conversion (either direction). */
-export function convert(db: Db, qty: number, fromUomId: string, toUomId: string): number {
+/** Convert a quantity between units using uom_conversion (either direction).
+ *  Prefers ingredient-specific conversion, falls back to global (ingredientId null). */
+export function convert(
+  db: Db,
+  qty: number,
+  fromUomId: string,
+  toUomId: string,
+  ingredientId?: string | null,
+): number {
   if (fromUomId === toUomId) return qty;
-  const direct = db.uomConversion.find((c) => c.fromUomId === fromUomId && c.toUomId === toUomId);
-  if (direct) return qty * direct.conversionFactor;
-  const inverse = db.uomConversion.find((c) => c.fromUomId === toUomId && c.toUomId === fromUomId);
-  if (inverse) return qty / inverse.conversionFactor;
+
+  const matches = (c: { ingredientId: string | null; fromUomId: string; toUomId: string }) => {
+    if (c.fromUomId === fromUomId && c.toUomId === toUomId) return "direct" as const;
+    if (c.fromUomId === toUomId && c.toUomId === fromUomId) return "inverse" as const;
+    return null;
+  };
+
+  const resolve = (scopeIngredientId: string | null) => {
+    for (const c of db.uomConversion) {
+      if ((c.ingredientId ?? null) !== scopeIngredientId) continue;
+      const dir = matches(c);
+      if (dir === "direct") return qty * c.conversionFactor;
+      if (dir === "inverse") return qty / c.conversionFactor;
+    }
+    return undefined;
+  };
+
+  if (ingredientId) {
+    const specific = resolve(ingredientId);
+    if (specific !== undefined) return specific;
+  }
+
+  const global = resolve(null);
+  if (global !== undefined) return global;
+
   throw new Error(`Tidak ada konversi ${fromUomId} → ${toUomId}`);
 }
 
@@ -54,7 +82,7 @@ export function calculateHppBreakdown(
       const ing = db.ingredient.find((i) => i.id === ri.ingredientId);
       if (!ing) return { ...ri, cost: 0 };
       const qtyInPurchase = (() => {
-        try { return convert(db, ri.quantity, ri.uomId, ing.purchaseUomId); } catch { return 0; }
+        try { return convert(db, ri.quantity, ri.uomId, ing.purchaseUomId, ing.id); } catch { return 0; }
       })();
       return { ...ri, cost: qtyInPurchase * latestPrice(db, ing.id) };
     });
@@ -127,7 +155,7 @@ export function completeProduction(db: Db, productionId: string) {
   if (!p || p.status === "completed") return;
   for (const ri of db.recipeIngredient.filter((r) => r.recipeId === p.recipeId)) {
     const ing = db.ingredient.find((i) => i.id === ri.ingredientId)!;
-    applyStock(db, ing.id, "out", convert(db, ri.quantity, ri.uomId, ing.purchaseUomId) * p.quantity, { productionId: p.id });
+    applyStock(db, ing.id, "out", convert(db, ri.quantity, ri.uomId, ing.purchaseUomId, ing.id) * p.quantity, { productionId: p.id });
   }
   p.status = "completed";
 }

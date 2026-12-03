@@ -1,10 +1,18 @@
 import type {
   CreateIngredientDto,
   CreateIngredientPriceHistoryInput,
+  CreateUomConversionDto,
   UpdateIngredientDto,
+  UpdateUomConversionDto,
 } from "@bakery/shared-schemas";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ListQuery, ingredientsApi, uomsApi } from "@/lib/endpoints/ingredients";
+import {
+  type ListQuery,
+  type UomConversionListQuery,
+  ingredientsApi,
+  uomConversionsApi,
+  uomsApi,
+} from "@/lib/endpoints/ingredients";
 
 export const uomKeys = {
   all: ["uoms"] as const,
@@ -20,6 +28,11 @@ export const ingredientKeys = {
   priceHistories: (id: string) => [...ingredientKeys.detail(id), "price-history"] as const,
   priceHistory: (id: string, params: { page?: number; pageSize?: number }) =>
     [...ingredientKeys.priceHistories(id), params] as const,
+};
+
+export const uomConversionKeys = {
+  all: ["uom-conversions"] as const,
+  list: (params: UomConversionListQuery) => [...uomConversionKeys.all, params] as const,
 };
 
 export function useUoms(params: ListQuery = {}, enabled = true) {
@@ -102,6 +115,46 @@ export function useAddIngredientPrice() {
       queryClient.invalidateQueries({ queryKey: ingredientKeys.lists() });
       queryClient.invalidateQueries({ queryKey: ingredientKeys.detail(id) });
       queryClient.invalidateQueries({ queryKey: ingredientKeys.priceHistories(id) });
+    },
+  });
+}
+
+export function useUomConversions(params: UomConversionListQuery = {}, enabled = true) {
+  return useQuery({
+    queryKey: uomConversionKeys.list(params),
+    queryFn: ({ signal }) => uomConversionsApi.list(params, signal),
+    enabled,
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
+export function useCreateUomConversion() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateUomConversionDto) => uomConversionsApi.create(body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: uomConversionKeys.all });
+    },
+  });
+}
+
+export function useUpdateUomConversion() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: UpdateUomConversionDto }) =>
+      uomConversionsApi.update(id, body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: uomConversionKeys.all });
+    },
+  });
+}
+
+export function useDeleteUomConversion() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => uomConversionsApi.remove(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: uomConversionKeys.all });
     },
   });
 }

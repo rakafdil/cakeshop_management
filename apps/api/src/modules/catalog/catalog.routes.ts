@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@bakery/database";
 import {
   CreateIngredientPriceHistoryInputSchema,
@@ -12,6 +12,7 @@ import {
   CreateRecipeSchema,
   CreateRecipeToolInputSchema,
   CreateToolSchema,
+  CreateUomConversionSchema,
   CreateUomSchema,
   idParamSchema,
   IngredientPriceHistoryQuerySchema,
@@ -22,6 +23,8 @@ import {
   RecipeResponseSchema,
   SetProductCategoriesInputSchema,
   ToolResponseSchema,
+  UomConversionListResponseSchema,
+  UomConversionResponseSchema,
   UomResponseSchema,
   UpdateIngredientSchema,
   UpdateLaborRateSchema,
@@ -29,6 +32,7 @@ import {
   UpdateProductSchema,
   UpdateRecipeSchema,
   UpdateToolSchema,
+  UpdateUomConversionSchema,
   UpdateUomSchema,
 } from "@bakery/shared-schemas";
 import type { CreateProductDto, UpdateProductDto } from "@bakery/shared-schemas";
@@ -52,6 +56,7 @@ import {
   recipe,
   tool,
   uom,
+  uomConversion,
 } from "@bakery/database/schema";
 
 // Katalog: produk, kategori, resep, bahan baku (ingredient), satuan (UOM), alat, tarif tenaga kerja.
@@ -170,6 +175,67 @@ export const uomRoutes = autoCrud({
   responseSchema: UomResponseSchema,
   middleware: [authenticate],
   searchColumns: [uom.name, uom.symbol],
+});
+
+export const uomConversionRoutes = new Hono<AppEnv>();
+uomConversionRoutes.use("*", authenticate);
+
+uomConversionRoutes.get("/", async (c) => {
+  const page = Math.max(1, Number(c.req.query("page") ?? 1));
+  const pageSize = Math.min(100, Math.max(1, Number(c.req.query("pageSize") ?? 20)));
+  const ingredientId = c.req.query("ingredientId")?.trim();
+  const fromUomId = c.req.query("fromUomId")?.trim();
+  const toUomId = c.req.query("toUomId")?.trim();
+
+  const conditions = [];
+  if (ingredientId) conditions.push(eq(uomConversion.ingredientId, ingredientId));
+  if (fromUomId) conditions.push(eq(uomConversion.fromUomId, fromUomId));
+  if (toUomId) conditions.push(eq(uomConversion.toUomId, toUomId));
+  const where = conditions.length > 0 ? and(...conditions) : undefined;
+
+  const offset = (page - 1) * pageSize;
+  const base = db.select().from(uomConversion);
+  const countBase = db.select({ count: sql<number>`count(*)` }).from(uomConversion);
+  const [rows, [{ count }]] = await Promise.all([
+    (where ? base.where(where) : base).limit(pageSize).offset(offset),
+    (where ? countBase.where(where) : countBase),
+  ]);
+
+  return c.json({
+    data: rows,
+    pagination: { page, limit: pageSize, total: Number(count) },
+  });
+});
+
+uomConversionRoutes.post("/", zValid("json", CreateUomConversionSchema), async (c) => {
+  const body = await c.req.json();
+  const [created] = await db
+    .insert(uomConversion)
+    .values(body as any)
+    .returning();
+  return c.json({ data: created }, 201);
+});
+
+uomConversionRoutes.patch("/:id", zValid("param", idParamSchema), zValid("json", UpdateUomConversionSchema), async (c) => {
+  const id = c.req.param("id");
+  const body = await c.req.json();
+  const [updated] = await db
+    .update(uomConversion)
+    .set(body as any)
+    .where(eq(uomConversion.id, id))
+    .returning();
+  if (!updated) throw notFound("uom-conversions not found");
+  return c.json({ data: updated });
+});
+
+uomConversionRoutes.delete("/:id", zValid("param", idParamSchema), async (c) => {
+  const id = c.req.param("id");
+  const [deleted] = await db
+    .delete(uomConversion)
+    .where(eq(uomConversion.id, id))
+    .returning({ id: uomConversion.id });
+  if (!deleted) throw notFound("uom-conversions not found");
+  return c.body(null, 204);
 });
 
 export const toolRoutes = autoCrud({

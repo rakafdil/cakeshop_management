@@ -56,6 +56,7 @@ import {
   portfolioRoutes,
 } from "./modules/marketing/routes";
 import { dashboardRoutes } from "./modules/dashboard/routes";
+import { aiRoutes } from "./modules/ai/ai.routes";
 
 import { ApiError } from "./lib/errors";
 
@@ -164,6 +165,9 @@ app.route("/api/portfolio", portfolioRoutes);
 
 // dashboard
 app.route("/api/dashboard", dashboardRoutes);
+
+// ai
+app.route("/api/ai", aiRoutes);
 
 app.notFound(notFoundHandler);
 app.onError(errorHandler);

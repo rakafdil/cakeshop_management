@@ -50,6 +50,11 @@ const envSchema = z.object({
   AWS_SECRET_ACCESS_KEY: z.string().optional(),
   S3_BUCKET_NAME: z.string().default('katalog'),
   S3_PUBLIC_BASE_URL: z.string().optional(),
+
+  // AI price estimation
+  GROQ_API_KEY: z.string().optional(),
+  GROQ_MODEL: z.string().default('openai/gpt-oss-20b'),
+  TAVILY_API_KEY: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

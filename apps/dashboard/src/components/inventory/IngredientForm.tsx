@@ -1,8 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
+import { Loader2, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Card, Field, inputCls } from "@/components/app-shell";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { useEstimatePrice } from "@/hooks/use-ai";
 import {
   useAddIngredientPrice,
   useCreateIngredient,
@@ -34,6 +36,7 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
   const [convFactor, setConvFactor] = useState("");
   const [convHydratedId, setConvHydratedId] = useState<string | undefined>(undefined);
   const [knownUoms, setKnownUoms] = useState<Record<string, { id: string; name: string; symbol: string; type?: string }>>({});
+  const [aiNote, setAiNote] = useState<{ note: string; confidence: string; provider: string; sources: { title: string; url: string }[] } | null>(null);
 
   const uomsQuery = useUoms({ q: uomQ || undefined, pageSize: 5 });
   const allUomsQuery = useUoms({ pageSize: 100 });
@@ -45,6 +48,7 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
   const createConversionMutation = useCreateUomConversion();
   const updateConversionMutation = useUpdateUomConversion();
   const deleteConversionMutation = useDeleteUomConversion();
+  const estimatePriceMutation = useEstimatePrice();
 
   const uoms = uomsQuery.data?.data ?? [];
   const allUoms = allUomsQuery.data?.data ?? [];
@@ -111,6 +115,7 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
       setConvTargetUomId("");
       setConvFactor("");
       setConvHydratedId(undefined);
+      setAiNote(null);
       return;
     }
     if (ex && hydratedId !== ex.id) {
@@ -150,6 +155,43 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
       toast.error(error instanceof Error ? error.message : "Gagal memuat bahan");
     }
   }, [uomsQuery.error, ingredientQuery.error]);
+
+  const handleEstimatePrice = async () => {
+    if (!name.trim() || name.trim().length < 2) {
+      toast.error("Isi nama bahan dulu (minimal 2 karakter)");
+      return;
+    }
+    try {
+      const result = await estimatePriceMutation.mutateAsync({
+        type: "ingredient",
+        name: name.trim(),
+        ...(selectedUom?.symbol ? { uomSymbol: selectedUom.symbol } : {}),
+      });
+      if (result.type !== "ingredient") {
+        toast.error("Respons AI tidak sesuai");
+        return;
+      }
+      setPriceTotal(sanitizeDigits(result.suggestedPriceTotal));
+      setPriceQty(String(result.suggestedPriceQty));
+      // Match suggested UOM to existing UOM if possible
+      const suggested = result.suggestedUomSymbol?.toLowerCase().trim();
+      if (suggested) {
+        const match = [...allUoms, ...uoms].find(
+          (u) => u.symbol.toLowerCase() === suggested || u.name.toLowerCase() === suggested,
+        );
+        if (match) setUomId(match.id);
+      }
+      setAiNote({
+        note: result.note,
+        confidence: result.confidence,
+        provider: result.searchProvider,
+        sources: result.sources ?? [],
+      });
+      toast.success("Estimasi harga diisi dari AI. Cek ulang sebelum simpan.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Gagal mengestimasi harga");
+    }
+  };
 
   const save = async () => {
     if (!name.trim()) {
@@ -320,13 +362,28 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
       </Card>
 
       <Card className="space-y-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Harga Beli Standar
-          </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Dipakai sebagai acuan otomatis perhitungan HPP resep.
-          </p>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Harga Beli Standar
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Dipakai sebagai acuan otomatis perhitungan HPP resep.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleEstimatePrice()}
+            disabled={estimatePriceMutation.isPending || !name.trim()}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {estimatePriceMutation.isPending ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" />
+            )}
+            {estimatePriceMutation.isPending ? "Mencari..." : "Estimasi AI"}
+          </button>
         </div>
 
         <Field
@@ -377,6 +434,31 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
             )}
           </div>
         </Field>
+
+        {aiNote && (
+          <div className="rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+            <p>
+              <span className="font-medium text-foreground">Estimasi AI</span>{" "}
+              <span className="uppercase">({aiNote.confidence}, {aiNote.provider})</span> — {aiNote.note}
+            </p>
+            {aiNote.sources.length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                {aiNote.sources.map((s) => (
+                  <a
+                    key={s.url}
+                    href={s.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline underline-offset-2 hover:text-foreground"
+                  >
+                    {s.title}
+                  </a>
+                ))}
+              </div>
+            )}
+            <p className="mt-1 text-[11px]">Estimasi saja, cek ulang sebelum menyimpan.</p>
+          </div>
+        )}
       </Card>
 
       <Card className="space-y-4">

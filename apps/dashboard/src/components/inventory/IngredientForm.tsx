@@ -63,8 +63,8 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
   const effectiveUomId = uomId || allUoms[0]?.id || "";
   const selectedUom = knownUoms[effectiveUomId] ?? allUoms.find((u) => u.id === effectiveUomId);
   const unitSymbol = selectedUom?.symbol ?? "satuan";
-  const isCountUom = selectedUom?.type === "count";
   const weightVolumeUoms = allUoms.filter((u) => u.type === "weight" || u.type === "volume");
+  const conversionTargetUoms = allUoms.filter((u) => u.id !== effectiveUomId);
   const existingConversion = conversionsQuery.data?.data?.[0];
   const totalNum = Number(priceTotal);
   const qtyNum = Number(priceQty);
@@ -148,12 +148,11 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
   }, [id, conversionsQuery.isLoading, existingConversion, convHydratedId]);
 
   useEffect(() => {
-    if (!isCountUom) return;
     if (convTargetUomId) return;
     const gram = weightVolumeUoms.find((u) => u.symbol === "g" || u.symbol === "gr");
-    const fallback = gram ?? weightVolumeUoms[0];
+    const fallback = gram ?? weightVolumeUoms.find((u) => u.id !== effectiveUomId) ?? conversionTargetUoms[0];
     if (fallback) setConvTargetUomId(fallback.id);
-  }, [isCountUom, convTargetUomId, weightVolumeUoms]);
+  }, [convTargetUomId, weightVolumeUoms, conversionTargetUoms, effectiveUomId]);
 
   useEffect(() => {
     const error = allUomsQuery.error ?? ingredientQuery.error;
@@ -212,7 +211,7 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
     const convFactorNum = Number(convFactor);
     const hasConvFactor = convFactor.trim() !== "";
     const hasConvTarget = convTargetUomId.trim() !== "";
-    const wantsConversion = isCountUom && (hasConvFactor || hasConvTarget);
+    const wantsConversion = hasConvFactor || hasConvTarget;
     if (wantsConversion) {
       if (!hasConvTarget) {
         toast.error("Satuan konversi wajib dipilih");
@@ -334,35 +333,33 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
           />
         </Field>
 
-        {isCountUom && (
-          <Field
-            label={`Konversi 1 ${unitSymbol}`}
-            hint="Opsional. Isi jika 1 pcs punya berat/volume tertentu (mis. 1 pcs = 200 g). Kosongkan untuk barang yang memang dihitung pcs (plastik, wadah, dll)."
-          >
-            <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
-              <span className="shrink-0 text-sm text-muted-foreground">1 {unitSymbol} =</span>
-              <input
-                type="number"
-                step="any"
-                min={0}
-                placeholder="200"
-                value={convFactor}
-                onChange={(e) => setConvFactor(e.target.value)}
-                className={`${inputCls} tabular-nums`}
-              />
-              <SearchableSelect
-                value={convTargetUomId}
-                onChange={setConvTargetUomId}
-                placeholder="Pilih satuan..."
-                emptyText="Satuan tidak ditemukan"
-                options={weightVolumeUoms.map((u) => ({
-                  value: u.id,
-                  label: `${u.name} (${u.symbol})`,
-                }))}
-              />
-            </div>
-          </Field>
-        )}
+        <Field
+          label={`Konversi 1 ${unitSymbol} (opsional)`}
+          hint="Isi jika satuan beli ini perlu dikonversi ke satuan lain saat dipakai resep (mis. 1 pcs = 200 g, 1 cup = 120 g untuk bahan ini). Kosongkan jika tidak perlu."
+        >
+          <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
+            <span className="shrink-0 text-sm text-muted-foreground">1 {unitSymbol} =</span>
+            <input
+              type="number"
+              step="any"
+              min={0}
+              placeholder="contoh: 200"
+              value={convFactor}
+              onChange={(e) => setConvFactor(e.target.value)}
+              className={`${inputCls} tabular-nums`}
+            />
+            <SearchableSelect
+              value={convTargetUomId}
+              onChange={setConvTargetUomId}
+              placeholder="Pilih satuan..."
+              emptyText="Satuan tidak ditemukan"
+              options={conversionTargetUoms.map((u) => ({
+                value: u.id,
+                label: `${u.name} (${u.symbol})`,
+              }))}
+            />
+          </div>
+        </Field>
       </Card>
 
       <Card className="space-y-4">

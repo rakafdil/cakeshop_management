@@ -30,7 +30,11 @@ function More() {
   const createLaborRate = useCreateLaborRate();
   const currentRatePerHour = useMemo(() => {
     const rates = laborRatesQuery.data?.data ?? [];
-    const sorted = [...rates].sort((a, b) => String(b.effectiveDate ?? "").localeCompare(String(a.effectiveDate ?? "")));
+    const sorted = [...rates].sort((a, b) => {
+      const byDate = String(b.effectiveDate ?? "").localeCompare(String(a.effectiveDate ?? ""));
+      if (byDate !== 0) return byDate;
+      return String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? ""));
+    });
     const n = Number(sorted[0]?.ratePerHour);
     return Number.isFinite(n) ? n : 0;
   }, [laborRatesQuery.data]);
@@ -174,7 +178,18 @@ function More() {
             <Sheet open={sheet === "labor"} onClose={close} title="Tarif tenaga kerja">
               <div className="space-y-3">
                 <Field label="Tarif per jam">
-                  <input type="number" className={inputCls} value={form["rate"] ?? ""} onChange={(e) => set("rate", e.target.value)} />
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">Rp</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      className={`${inputCls} pl-10 pr-14 tabular-nums`}
+                      value={form["rate"] ? Number(form["rate"]).toLocaleString("id-ID") : ""}
+                      onChange={(e) => set("rate", e.target.value.replace(/\D/g, ""))}
+                      placeholder="0"
+                    />
+                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">/jam</span>
+                  </div>
                 </Field>
                 <Field label="Berlaku mulai">
                   <input type="date" className={inputCls} value={form["date"] ?? ""} onChange={(e) => set("date", e.target.value)} />

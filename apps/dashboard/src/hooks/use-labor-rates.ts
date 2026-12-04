@@ -20,8 +20,8 @@ export function useCreateLaborRate() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: CreateLaborRateDto) => laborRatesApi.create(body),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: laborRateKeys.all });
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: laborRateKeys.all });
     },
   });
 }

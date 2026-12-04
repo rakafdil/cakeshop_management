@@ -69,7 +69,7 @@ function RecipeForm() {
     queryKey: ["labor-rates", "latest"],
     queryFn: async () => {
       const r = await http.get<{
-        data: { ratePerHour: string | number; effectiveDate?: string }[];
+        data: { ratePerHour: string | number; effectiveDate?: string; createdAt?: string }[];
       }>("/labor-rates", { params: { page: 1, pageSize: 20 } });
       return r.data.data;
     },
@@ -292,9 +292,11 @@ function RecipeForm() {
 
   const laborRatePerHour = useMemo(() => {
     const rates = laborRatesQuery.data ?? [];
-    const sorted = [...rates].sort((a, b) =>
-      String(b.effectiveDate ?? "").localeCompare(String(a.effectiveDate ?? "")),
-    );
+    const sorted = [...rates].sort((a, b) => {
+      const byDate = String(b.effectiveDate ?? "").localeCompare(String(a.effectiveDate ?? ""));
+      if (byDate !== 0) return byDate;
+      return String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? ""));
+    });
     const n = Number(sorted[0]?.ratePerHour);
     return Number.isFinite(n) ? n : 0;
   }, [laborRatesQuery.data]);

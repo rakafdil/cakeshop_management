@@ -179,8 +179,11 @@ ${toolRef || "- (tidak ada data alat)"}`;
           ],
           generationConfig: {
             temperature: 0.1,
+            maxOutputTokens: 4096,
             responseMimeType: "application/json",
             responseSchema: SCAN_JSON_SCHEMA,
+            // Matikan thinking untuk ekstraksi terstruktur agar respons cepat (hindari timeout 100s/524)
+            thinkingConfig: { thinkingBudget: 0 },
           },
         }),
         ...(env.AI_SCAN_TIMEOUT_MS > 0 ? { signal: AbortSignal.timeout(env.AI_SCAN_TIMEOUT_MS) } : {}),

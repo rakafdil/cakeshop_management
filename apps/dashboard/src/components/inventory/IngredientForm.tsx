@@ -30,6 +30,8 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
   const [stock, setStock] = useState("");
   const [priceTotal, setPriceTotal] = useState("");
   const [priceQty, setPriceQty] = useState("1");
+  const [initialPriceTotal, setInitialPriceTotal] = useState("");
+  const [initialPriceQty, setInitialPriceQty] = useState("1");
   const [active, setActive] = useState(true);
   const [convTargetUomId, setConvTargetUomId] = useState("");
   const [convFactor, setConvFactor] = useState("");
@@ -107,6 +109,8 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
       setStock("");
       setPriceTotal("");
       setPriceQty("1");
+      setInitialPriceTotal("");
+      setInitialPriceQty("1");
       setActive(true);
       setConvTargetUomId("");
       setConvFactor("");
@@ -119,6 +123,12 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
       setUomId(ex.purchaseUomId);
       setMin(ex.minimumStock);
       setActive(ex.isActive);
+      const existingPrice = ex.standardReferencePrice != null ? String(ex.standardReferencePrice) : "";
+      const normalizedPrice = existingPrice !== "" && Number(existingPrice) > 0 ? sanitizeDigits(existingPrice.split(".")[0] ?? existingPrice) : "";
+      setPriceTotal(normalizedPrice);
+      setPriceQty("1");
+      setInitialPriceTotal(normalizedPrice);
+      setInitialPriceQty("1");
       setHydratedId(ex.id);
     }
   }, [id, ex, hydratedId]);
@@ -235,7 +245,8 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
 
       const total = Number(priceTotal);
       const qty = Number(priceQty);
-      if (priceTotal && total > 0) {
+      const priceChanged = priceTotal !== initialPriceTotal || priceQty !== initialPriceQty;
+      if (priceTotal && total > 0 && (!ex || priceChanged)) {
         if (!Number.isFinite(qty) || qty <= 0) {
           toast.error("Jumlah satuan harga harus lebih dari 0");
           return;

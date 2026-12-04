@@ -6,6 +6,19 @@ import { ApiError } from "../../lib/errors";
 import { estimatePrice, estimateUomConversion } from "./estimate-price.service";
 import type { EstimatePriceData, ScanRecipeData, ScanRecipeIngredient, ScanRecipeTool } from "@bakery/shared-schemas";
 
+const INGREDIENT_ITEM_SCHEMA = {
+  type: "object",
+  required: ["name", "quantity", "uomSymbol", "notes", "matchedIngredientId"],
+  properties: {
+    name: { type: "string" },
+    quantity: { type: "string" },
+    uomId: { type: "string" },
+    uomSymbol: { type: "string" },
+    notes: { type: "string" },
+    matchedIngredientId: { type: "string" },
+  },
+} as const;
+
 const SCAN_JSON_SCHEMA = {
   type: "object",
   required: ["title", "estimatedLaborMinutes", "steps", "ingredients", "tools", "warnings"],
@@ -17,14 +30,12 @@ const SCAN_JSON_SCHEMA = {
       type: "array",
       items: {
         type: "object",
-        required: ["name", "quantity", "uomSymbol", "notes", "matchedIngredientId"],
+        required: ["name", "quantity", "uomSymbol", "notes", "matchedIngredientId", "splitInto"],
         properties: {
-          name: { type: "string" },
-          quantity: { type: "string" },
-          uomId: { type: "string" },
-          uomSymbol: { type: "string" },
-          notes: { type: "string" },
-          matchedIngredientId: { type: "string" },
+          ...INGREDIENT_ITEM_SCHEMA.properties,
+          // Jika bahan adalah campuran (mis. butter mix margarine = butter + margarine),
+          // isi splitInto dengan 2+ komponen yang cocok ke master DB. Jika bukan campuran, isi [].
+          splitInto: { type: "array", items: INGREDIENT_ITEM_SCHEMA },
         },
       },
     },
@@ -128,8 +139,13 @@ Aturan:
 - Normalisasi nama bahan/alat agar bersih dan konsisten (huruf biasa yang wajar, tanpa typo jelas, tanpa simbol aneh).
 - Pisahkan quantity dan uomSymbol bila memungkinkan. Gunakan nama satuan yang jelas, jangan singkatan ambigu. Contoh: "200 gr tepung terigu" -> name="tepung terigu", quantity="200", uomSymbol="Gram".
 - Untuk setiap ingredient, pilih uomId yang paling cocok dari daftar UOM tersedia. Jika tidak ada yang cocok, isi uomId dengan "" dan tetap isi uomSymbol yang jelas.
-- Untuk setiap ingredient, cari kecocokan di daftar bahan master yang tersedia. Jika ada yang sama/mirip sangat jelas, isi matchedIngredientId dengan id-nya. Jika tidak ada, isi matchedIngredientId dengan "".
-- Untuk setiap tool, cari kecocokan di daftar alat master yang tersedia. Jika ada yang sama/mirip sangat jelas, isi matchedToolId dengan id-nya. Jika tidak ada, isi matchedToolId dengan "".
+- Untuk setiap ingredient, cari kecocokan di daftar bahan master yang tersedia. Isi matchedIngredientId jika bahan master jelas merupakan item yang sama/dipakai untuk item resep tersebut.
+- Jika hasil scan menyebut nama generik tanpa merek/spesifikasi detail (mis. "gula halus", "terigu protein rendah"), boleh match ke bahan master yang paling sesuai secara umum.
+- Jangan paksa match jika jelas beda jenis/fungsi. Untuk bahan campuran yang komponennya ada di DB, gunakan splitInto (bukan match tunggal yang salah).
+- Jika ragu, isi "".
+- KHUSUS bahan campuran: jika satu baris resep adalah campuran dan DB punya komponen yang jelas (contoh: "Butter Mix Margarine" = butter + margarine; DB punya "Hollmann" dan "Blue Band Margarine"), JANGAN match baris parent ke salah satu komponen. Set matchedIngredientId parent="" dan isi splitInto dengan 2+ komponen. Untuk tiap komponen isi name/quantity/uomSymbol/notes/matchedIngredientId yang sesuai. Jika proporsi tidak tertulis di resep, bagi quantity sama rata dan tambahkan catatan di notes bahwa proporsi perlu dicek.
+- Jika bukan bahan campuran, splitInto harus [].
+- Untuk setiap tool, cari kecocokan di daftar alat master yang tersedia. Isi matchedToolId HANYA jika alat yang sama persis/fungsi-spesifik sama jelas. Jika merek/model berbeda atau ragu, isi "".
 - Jangan memaksakan match jika tidak yakin; lebih aman isi "".
 - Langkah harus urut dan ringkas.
 - tools adalah alat yang terlihat atau jelas disebut di resep/langkah.
@@ -231,6 +247,7 @@ async function maybeEstimateConversion(
   ctx: EnrichCtx,
   ingredientId: string | undefined,
 ): Promise<ScanRecipeIngredient["uomConversion"] | undefined> {
+  if (!env.AI_SCAN_AUTO_ESTIMATE_UOM_CONVERSION) return undefined;
   const from = item.uomSymbol?.trim();
   const to = purchaseUomSymbol?.trim();
   if (!from || !to) return undefined;
@@ -273,6 +290,11 @@ async function enrichIngredient(item: ScanRecipeIngredient, ctx: EnrichCtx): Pro
     return uomConversion ? { ...item, uomConversion } : item;
   }
 
+  if (!env.AI_SCAN_AUTO_ESTIMATE_PRICE) {
+    const uomConversion = item.uomConversion ?? (await maybeEstimateConversion(item, item.uomSymbol, undefined, ctx, undefined));
+    return uomConversion ? { ...item, uomConversion } : item;
+  }
+
   try {
     const estimate = await estimatePrice({
       type: "ingredient",
@@ -310,6 +332,7 @@ async function enrichIngredient(item: ScanRecipeIngredient, ctx: EnrichCtx): Pro
 
 async function enrichTool(item: ScanRecipeTool): Promise<ScanRecipeTool> {
   if (item.match?.status === "existing") return item;
+  if (!env.AI_SCAN_AUTO_ESTIMATE_PRICE) return item;
   try {
     const estimate = await estimatePrice({ type: "tool", name: item.name });
     return { ...item, priceEstimate: estimate, confidence: item.confidence ?? estimate.confidence };
@@ -367,34 +390,44 @@ export async function scanRecipeFromImage(file: File): Promise<ScanRecipeData> {
   const ingredientsRaw = Array.isArray(raw?.ingredients) ? raw.ingredients : [];
   const toolsRaw = Array.isArray(raw?.tools) ? raw.tools : [];
 
-  const ingredients: ScanRecipeIngredient[] = ingredientsRaw
-    .map((i: any) => {
-      const rawName = cleanText(i?.name, 200);
-      if (!rawName) return null;
-      const normalized = normalizeName(rawName);
-      const name = formatDisplayName(rawName);
-      const quantity = cleanQuantity(i?.quantity);
-      const uomSymbol = normalizeUomSymbol(i?.uomSymbol);
-      const notes = cleanText(i?.notes, 300) || undefined;
-      const rawUomId = cleanText(i?.uomId, 80);
-      const uomId = rawUomId && validUomIds.has(rawUomId) ? rawUomId : undefined;
-      const rawMatchedId = cleanText(i?.matchedIngredientId, 80);
-      const aiMatched = rawMatchedId && validIngredientIds.has(rawMatchedId) ? validIngredientIds.get(rawMatchedId) : null;
-      const fallbackMatched = aiMatched ? null : ingredientByNorm.get(normalized) ?? null;
-      const matched = aiMatched ?? fallbackMatched;
-      if (!quantity || (!uomSymbol && !uomId)) warnings.push(`Cek jumlah/satuan untuk bahan: ${name}`);
-      return {
-        name: matched ? matched.name : name,
-        ...(quantity ? { quantity } : {}),
-        ...(uomId ? { uomId } : {}),
-        ...(uomSymbol ? { uomSymbol } : {}),
-        ...(notes ? { notes } : {}),
-        match: matched
-          ? { status: "existing" as const, id: matched.id, name: matched.name, normalizedName: normalizeName(matched.name) }
-          : { status: "new" as const, name, normalizedName: normalized },
-      };
-    })
-    .filter(Boolean) as ScanRecipeIngredient[];
+  const mapIngredient = (i: any, parentName?: string): ScanRecipeIngredient | null => {
+    const rawName = cleanText(i?.name, 200);
+    if (!rawName) return null;
+    const normalized = normalizeName(rawName);
+    const name = formatDisplayName(rawName);
+    const quantity = cleanQuantity(i?.quantity);
+    const uomSymbol = normalizeUomSymbol(i?.uomSymbol);
+    const baseNotes = cleanText(i?.notes, 300);
+    const notes = [baseNotes, parentName ? `Split dari: ${parentName}` : ""].filter(Boolean).join(" | ") || undefined;
+    const rawUomId = cleanText(i?.uomId, 80);
+    const uomId = rawUomId && validUomIds.has(rawUomId) ? rawUomId : undefined;
+    const rawMatchedId = cleanText(i?.matchedIngredientId, 80);
+    const aiMatched = rawMatchedId && validIngredientIds.has(rawMatchedId) ? validIngredientIds.get(rawMatchedId) : null;
+    const fallbackMatched = aiMatched ? null : ingredientByNorm.get(normalized) ?? null;
+    const matched = aiMatched ?? fallbackMatched;
+    if (!quantity || (!uomSymbol && !uomId)) warnings.push(`Cek jumlah/satuan untuk bahan: ${name}`);
+    return {
+      name: matched ? matched.name : name,
+      ...(quantity ? { quantity } : {}),
+      ...(uomId ? { uomId } : {}),
+      ...(uomSymbol ? { uomSymbol } : {}),
+      ...(notes ? { notes } : {}),
+      match: matched
+        ? { status: "existing" as const, id: matched.id, name: matched.name, normalizedName: normalizeName(matched.name) }
+        : { status: "new" as const, name, normalizedName: normalized },
+    };
+  };
+
+  const ingredients: ScanRecipeIngredient[] = ingredientsRaw.flatMap((i: any) => {
+    const split = Array.isArray(i?.splitInto) ? i.splitInto : [];
+    const splitMapped = split.map((s: any) => mapIngredient(s, cleanText(i?.name, 200) || undefined)).filter(Boolean) as ScanRecipeIngredient[];
+    if (splitMapped.length >= 2) {
+      warnings.push(`Bahan "${cleanText(i?.name, 200)}" dipecah otomatis menjadi ${splitMapped.length} komponen. Cek proporsinya.`);
+      return splitMapped;
+    }
+    const one = mapIngredient(i);
+    return one ? [one] : [];
+  });
 
   const tools: ScanRecipeTool[] = toolsRaw
     .map((t: any) => {
@@ -432,16 +465,23 @@ export async function scanRecipeFromImage(file: File): Promise<ScanRecipeData> {
       .map((r) => `${r.ingredientId}:${r.fromUomId}:${r.toUomId}`),
   );
 
+  const shouldEnrich = env.AI_SCAN_AUTO_ESTIMATE_PRICE || env.AI_SCAN_AUTO_ESTIMATE_UOM_CONVERSION;
   const enrichCtx: EnrichCtx = { uomById, validIngredientIds, existingConversions };
-  const [enrichedIngredients, enrichedTools] = await Promise.all([
-    mapWithConcurrency(ingredients.slice(0, 15), 2, (item) => enrichIngredient(item, enrichCtx)),
-    mapWithConcurrency(tools.slice(0, 10), 2, enrichTool),
-  ]);
 
-  const finalIngredients = [...enrichedIngredients, ...ingredients.slice(15)];
-  const finalTools = [...enrichedTools, ...tools.slice(10)];
-  if (ingredients.length > 15) warnings.push("Hanya 15 bahan pertama yang diestimasi otomatis.");
-  if (tools.length > 10) warnings.push("Hanya 10 alat pertama yang diestimasi otomatis.");
+  let finalIngredients = ingredients;
+  let finalTools = tools;
+  if (shouldEnrich) {
+    const [enrichedIngredients, enrichedTools] = await Promise.all([
+      mapWithConcurrency(ingredients.slice(0, 15), 1, (item) => enrichIngredient(item, enrichCtx)),
+      mapWithConcurrency(tools.slice(0, 10), 1, enrichTool),
+    ]);
+    finalIngredients = [...enrichedIngredients, ...ingredients.slice(15)];
+    finalTools = [...enrichedTools, ...tools.slice(10)];
+    if (ingredients.length > 15) warnings.push("Hanya 15 bahan pertama yang diperkaya otomatis (estimasi).");
+    if (tools.length > 10) warnings.push("Hanya 10 alat pertama yang diperkaya otomatis (estimasi).");
+  } else {
+    warnings.push("Auto-estimasi harga/konversi dimatikan (AI_SCAN_AUTO_ESTIMATE_PRICE=false). Isi harga manual atau aktifkan env jika perlu.");
+  }
 
   return {
     title: cleanText(raw?.title, 200) || undefined,

@@ -21,7 +21,7 @@ export const ScanRecipeUomConversionSchema = z.object({
   note: z.string().trim().optional(),
 });
 
-export const ScanRecipeIngredientSchema = z.object({
+const ScanRecipeIngredientBaseSchema = z.object({
   name: z.string().trim().min(1),
   quantity: z.string().trim().optional(),
   uomId: z.uuid().optional(),
@@ -31,6 +31,11 @@ export const ScanRecipeIngredientSchema = z.object({
   match: ScanRecipeMatchSchema.optional(),
   priceEstimate: EstimatePriceDataSchema.optional(),
   uomConversion: ScanRecipeUomConversionSchema.optional(),
+});
+
+export const ScanRecipeIngredientSchema = ScanRecipeIngredientBaseSchema.extend({
+  // Untuk bahan campuran (mis. "Butter Mix Margarine" -> butter + margarine)
+  splitInto: z.array(ScanRecipeIngredientBaseSchema).optional(),
 });
 
 export const ScanRecipeToolSchema = z.object({

@@ -35,4 +35,5 @@ export type ApiErrorCode =
   | 'AI_UPSTREAM_ERROR'
   | 'AI_BAD_RESPONSE'
   | 'AI_SEARCH_FAILED'
-  | 'AI_ESTIMATE_FAILED';
+  | 'AI_ESTIMATE_FAILED'
+  | 'AI_SCAN_FAILED';

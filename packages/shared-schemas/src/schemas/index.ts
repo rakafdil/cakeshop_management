@@ -5,3 +5,4 @@ export * from './receipt';
 // export * from './uomSchema';
 export * from './catalog';
 export * from './ai';
+export * from './recipe-scan';

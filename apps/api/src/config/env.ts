@@ -55,6 +55,12 @@ const envSchema = z.object({
   GROQ_API_KEY: z.string().optional(),
   GROQ_MODEL: z.string().default('openai/gpt-oss-20b'),
   TAVILY_API_KEY: z.string().optional(),
+
+  // AI recipe scan/autofill (Gemini)
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default('gemini-2.0-flash-lite'),
+  AI_SCAN_MAX_FILE_BYTES: z.coerce.number().default(5 * 1024 * 1024),
+  AI_SCAN_TIMEOUT_MS: z.coerce.number().default(0), // 0 = no timeout
 });
 
 const parsed = envSchema.safeParse(process.env);

@@ -197,22 +197,44 @@ export const RecipeToolSchema = createSelectSchema(recipeTool);
 export const RecipeImageSchema = createSelectSchema(recipeImage);
 
 // POST /api/recipes/:id/ingredients (belum ada route)
-export const CreateRecipeIngredientInputSchema = z.object({
-  ingredientId: uuidField("Ingredient ID"),
-  quantity: positiveDecimalString("Jumlah bahan"),
-  uomId: uuidField("UOM ID"),
-  notes: z.string().trim().optional().nullable(),
-});
+export const CreateRecipeIngredientInputSchema = z
+  .object({
+    ingredientId: uuidField("Ingredient ID").optional(),
+    ingredientName: z.string().trim().min(1, "Nama bahan wajib diisi").max(200).optional(),
+    quantity: positiveDecimalString("Jumlah bahan"),
+    uomId: uuidField("UOM ID").optional(),
+    uomSymbol: z.string().trim().max(20).optional(),
+    notes: z.string().trim().optional().nullable(),
+    // Optional enrichment/user-confirmed fields for new master creation
+    standardReferencePrice: decimalString("Harga referensi bahan").optional(),
+  })
+  .refine((d) => Boolean(d.ingredientId || d.ingredientName), {
+    message: "ingredientId atau ingredientName wajib diisi",
+    path: ["ingredientId"],
+  })
+  .refine((d) => Boolean(d.uomId || d.uomSymbol), {
+    message: "uomId atau uomSymbol wajib diisi",
+    path: ["uomId"],
+  });
 
 // POST /api/recipes/:id/tools
-export const CreateRecipeToolInputSchema = z.object({
-  toolId: uuidField("Tool ID"),
-  quantity: z
-    .number()
-    .int()
-    .positive("Jumlah tool harus lebih dari 0")
-    .optional(),
-});
+export const CreateRecipeToolInputSchema = z
+  .object({
+    toolId: uuidField("Tool ID").optional(),
+    toolName: z.string().trim().min(1, "Nama alat wajib diisi").max(200).optional(),
+    quantity: z
+      .number()
+      .int()
+      .positive("Jumlah tool harus lebih dari 0")
+      .optional(),
+    // Optional enrichment/user-confirmed fields for new master creation
+    purchaseCost: decimalString("Biaya pembelian alat").optional(),
+    usefulLife: z.number().int().positive("Masa pakai harus lebih dari 0").optional(),
+  })
+  .refine((d) => Boolean(d.toolId || d.toolName), {
+    message: "toolId atau toolName wajib diisi",
+    path: ["toolId"],
+  });
 
 // POST /api/recipes/:id/images
 export const CreateRecipeImageInputSchema = z.object({

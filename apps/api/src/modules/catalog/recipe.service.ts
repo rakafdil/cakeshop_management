@@ -17,6 +17,7 @@ import {
 } from '@bakery/database/schema';
 import type { CreateRecipeDto, UpdateRecipeDto } from '@bakery/shared-schemas';
 import { badRequest, notFound } from '../../lib/errors';
+import { resolveRecipeIngredient, resolveRecipeTool } from './master-data-resolver.service';
 
 type DbClient = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -324,9 +325,18 @@ export async function createRecipe(input: CreateRecipeDto) {
     const toolsInput = input.tools ?? [];
     const imagesInput = input.images ?? [];
 
-    if (ingredientsInput.length > 0) {
+    const resolvedIngredients: Array<{ ingredientId: string; quantity: string; uomId: string; notes: string | null }> = [];
+    for (const l of ingredientsInput) {
+      resolvedIngredients.push(await resolveRecipeIngredient(tx, l as any));
+    }
+    const resolvedTools: Array<{ toolId: string; quantity: number }> = [];
+    for (const l of toolsInput) {
+      resolvedTools.push(await resolveRecipeTool(tx, l as any));
+    }
+
+    if (resolvedIngredients.length > 0) {
       await tx.insert(recipeIngredient).values(
-        ingredientsInput.map((l) => ({
+        resolvedIngredients.map((l) => ({
           recipeId: row.id,
           ingredientId: l.ingredientId,
           quantity: String(l.quantity),
@@ -335,9 +345,9 @@ export async function createRecipe(input: CreateRecipeDto) {
         })),
       );
     }
-    if (toolsInput.length > 0) {
+    if (resolvedTools.length > 0) {
       await tx.insert(recipeTool).values(
-        toolsInput.map((l) => ({
+        resolvedTools.map((l) => ({
           recipeId: row.id,
           toolId: l.toolId,
           quantity: l.quantity ?? 1,
@@ -359,8 +369,8 @@ export async function createRecipe(input: CreateRecipeDto) {
       difficultyLevel: row.difficultyLevel,
       estimatedLaborMinutes: toNum(row.estimatedLaborMinutes, 0),
       riskBufferPercentage,
-      ingredients: ingredientsInput.map((l) => ({ ingredientId: l.ingredientId, quantity: toNum(l.quantity, 0), uomId: l.uomId })),
-      tools: toolsInput.map((l) => ({ toolId: l.toolId, quantity: l.quantity ?? 1 })),
+      ingredients: resolvedIngredients.map((l) => ({ ingredientId: l.ingredientId, quantity: toNum(l.quantity, 0), uomId: l.uomId })),
+      tools: resolvedTools.map((l) => ({ toolId: l.toolId, quantity: l.quantity ?? 1 })),
     });
     await upsertProductCost(tx, row.productId, calc);
     await tx.update(recipe).set({ baselineCost: calc.hpp, baselineCostUpdatedAt: new Date() }).where(eq(recipe.id, row.id));
@@ -407,8 +417,10 @@ export async function updateRecipe(id: string, input: UpdateRecipeDto) {
     if (input.ingredients !== undefined) {
       await tx.delete(recipeIngredient).where(eq(recipeIngredient.recipeId, id));
       if (input.ingredients.length > 0) {
+        const resolvedIngredients: Array<{ ingredientId: string; quantity: string; uomId: string; notes: string | null }> = [];
+        for (const l of input.ingredients) resolvedIngredients.push(await resolveRecipeIngredient(tx, l as any));
         await tx.insert(recipeIngredient).values(
-          input.ingredients.map((l) => ({
+          resolvedIngredients.map((l) => ({
             recipeId: id,
             ingredientId: l.ingredientId,
             quantity: String(l.quantity),
@@ -421,8 +433,10 @@ export async function updateRecipe(id: string, input: UpdateRecipeDto) {
     if (input.tools !== undefined) {
       await tx.delete(recipeTool).where(eq(recipeTool.recipeId, id));
       if (input.tools.length > 0) {
+        const resolvedTools: Array<{ toolId: string; quantity: number }> = [];
+        for (const l of input.tools) resolvedTools.push(await resolveRecipeTool(tx, l as any));
         await tx.insert(recipeTool).values(
-          input.tools.map((l) => ({ recipeId: id, toolId: l.toolId, quantity: l.quantity ?? 1 })),
+          resolvedTools.map((l) => ({ recipeId: id, toolId: l.toolId, quantity: l.quantity ?? 1 })),
         );
       }
     }

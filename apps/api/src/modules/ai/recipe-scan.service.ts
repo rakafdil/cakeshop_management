@@ -1,9 +1,9 @@
-import { and, ilike, sql } from "drizzle-orm";
+import { and, eq, ilike, inArray, sql } from "drizzle-orm";
 import { db } from "@bakery/database";
-import { ingredient, tool, uom } from "@bakery/database/schema";
+import { ingredient, tool, uom, uomConversion } from "@bakery/database/schema";
 import { env } from "../../config/env";
 import { ApiError } from "../../lib/errors";
-import { estimatePrice } from "./estimate-price.service";
+import { estimatePrice, estimateUomConversion } from "./estimate-price.service";
 import type { EstimatePriceData, ScanRecipeData, ScanRecipeIngredient, ScanRecipeTool } from "@bakery/shared-schemas";
 
 const SCAN_JSON_SCHEMA = {
@@ -209,17 +209,85 @@ async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T)
   return out;
 }
 
-async function enrichIngredient(item: ScanRecipeIngredient): Promise<ScanRecipeIngredient> {
-  if (item.match?.status === "existing") return item;
+type EnrichCtx = {
+  uomById: Map<string, { id: string; name: string; symbol: string }>;
+  validIngredientIds: Map<string, { id: string; name: string; purchaseUomId: string }>;
+  existingConversions: Set<string>; // `${ingredientId}:${fromUomId}:${toUomId}`
+};
+
+function normUomKey(s: string) {
+  return s.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function hasExistingConversion(ctx: EnrichCtx, ingredientId: string | undefined, fromUomId: string | undefined, toUomId: string | undefined) {
+  if (!ingredientId || !fromUomId || !toUomId) return false;
+  return ctx.existingConversions.has(`${ingredientId}:${fromUomId}:${toUomId}`) || ctx.existingConversions.has(`${ingredientId}:${toUomId}:${fromUomId}`);
+}
+
+async function maybeEstimateConversion(
+  item: ScanRecipeIngredient,
+  purchaseUomSymbol: string | undefined,
+  purchaseUomId: string | undefined,
+  ctx: EnrichCtx,
+  ingredientId: string | undefined,
+): Promise<ScanRecipeIngredient["uomConversion"] | undefined> {
+  const from = item.uomSymbol?.trim();
+  const to = purchaseUomSymbol?.trim();
+  if (!from || !to) return undefined;
+  if (normUomKey(from) === normUomKey(to)) return undefined;
+  const fromUomId = item.uomId;
+  if (hasExistingConversion(ctx, ingredientId, fromUomId, purchaseUomId)) return undefined;
+  try {
+    const est = await estimateUomConversion({ ingredientName: item.name, fromUomSymbol: from, toUomSymbol: to });
+    return {
+      ...(fromUomId ? { fromUomId } : {}),
+      fromUomSymbol: from,
+      ...(purchaseUomId ? { toUomId: purchaseUomId } : {}),
+      toUomSymbol: to,
+      factor: est.factor,
+      confidence: est.confidence,
+      note: est.note,
+    };
+  } catch (err) {
+    return {
+      ...(fromUomId ? { fromUomId } : {}),
+      fromUomSymbol: from,
+      ...(purchaseUomId ? { toUomId: purchaseUomId } : {}),
+      toUomSymbol: to,
+      factor: "1",
+      confidence: "low",
+      note: err instanceof Error ? `Estimasi konversi gagal: ${err.message}` : "Estimasi konversi gagal",
+    };
+  }
+}
+
+async function enrichIngredient(item: ScanRecipeIngredient, ctx: EnrichCtx): Promise<ScanRecipeIngredient> {
+  const existing = item.match?.status === "existing" && item.match.id ? ctx.validIngredientIds.get(item.match.id) : null;
+  const ingredientId = existing?.id;
+  const purchaseUomId = existing?.purchaseUomId;
+  const purchaseUom = purchaseUomId ? ctx.uomById.get(purchaseUomId) : undefined;
+  const purchaseUomSymbol = purchaseUom?.symbol ?? purchaseUom?.name;
+
+  if (item.match?.status === "existing") {
+    const uomConversion = item.uomConversion ?? (await maybeEstimateConversion(item, purchaseUomSymbol, purchaseUomId, ctx, ingredientId));
+    return uomConversion ? { ...item, uomConversion } : item;
+  }
+
   try {
     const estimate = await estimatePrice({
       type: "ingredient",
       name: item.name,
       ...(item.uomSymbol ? { uomSymbol: item.uomSymbol } : {}),
     });
-    return { ...item, priceEstimate: estimate, confidence: item.confidence ?? estimate.confidence };
+    let enriched: ScanRecipeIngredient = { ...item, priceEstimate: estimate, confidence: item.confidence ?? estimate.confidence };
+    const suggestedPurchaseUom = estimate.type === "ingredient" ? estimate.suggestedUomSymbol : undefined;
+    const targetUomSymbol = purchaseUomSymbol ?? suggestedPurchaseUom;
+    const targetUomId = purchaseUomId; // unknown for new ingredient; save resolver will map by symbol
+    const uomConversion = await maybeEstimateConversion(enriched, targetUomSymbol, targetUomId, ctx, undefined);
+    if (uomConversion) enriched = { ...enriched, uomConversion };
+    return enriched;
   } catch (err) {
-    return {
+    const fallback: ScanRecipeIngredient = {
       ...item,
       confidence: item.confidence ?? "low",
       priceEstimate: {
@@ -235,6 +303,8 @@ async function enrichIngredient(item: ScanRecipeIngredient): Promise<ScanRecipeI
         searchProvider: "tavily",
       } as EstimatePriceData,
     };
+    const uomConversion = await maybeEstimateConversion(fallback, purchaseUomSymbol, purchaseUomId, ctx, undefined);
+    return uomConversion ? { ...fallback, uomConversion } : fallback;
   }
 }
 
@@ -275,10 +345,11 @@ export async function scanRecipeFromImage(file: File): Promise<ScanRecipeData> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const [uomRows, ingredientRows, toolRows] = await Promise.all([
     db.select({ id: uom.id, name: uom.name, symbol: uom.symbol }).from(uom),
-    db.select({ id: ingredient.id, name: ingredient.name }).from(ingredient),
+    db.select({ id: ingredient.id, name: ingredient.name, purchaseUomId: ingredient.purchaseUomId }).from(ingredient),
     db.select({ id: tool.id, name: tool.name }).from(tool),
   ]);
   const validUomIds = new Set(uomRows.map((u) => u.id));
+  const uomById = new Map(uomRows.map((u) => [u.id, u]));
   const validIngredientIds = new Map(ingredientRows.map((i) => [i.id, i]));
   const validToolIds = new Map(toolRows.map((t) => [t.id, t]));
   const ingredientByNorm = new Map(ingredientRows.map((i) => [normalizeName(i.name), i]));
@@ -346,8 +417,24 @@ export async function scanRecipeFromImage(file: File): Promise<ScanRecipeData> {
     })
     .filter(Boolean) as ScanRecipeTool[];
 
+  const matchedIngredientIds = ingredients
+    .map((i) => i.match?.status === "existing" ? i.match.id : undefined)
+    .filter((v): v is string => Boolean(v));
+  const existingConversionRows = matchedIngredientIds.length
+    ? await db
+        .select({ ingredientId: uomConversion.ingredientId, fromUomId: uomConversion.fromUomId, toUomId: uomConversion.toUomId })
+        .from(uomConversion)
+        .where(inArray(uomConversion.ingredientId, matchedIngredientIds))
+    : [];
+  const existingConversions = new Set(
+    existingConversionRows
+      .filter((r) => r.ingredientId)
+      .map((r) => `${r.ingredientId}:${r.fromUomId}:${r.toUomId}`),
+  );
+
+  const enrichCtx: EnrichCtx = { uomById, validIngredientIds, existingConversions };
   const [enrichedIngredients, enrichedTools] = await Promise.all([
-    mapWithConcurrency(ingredients.slice(0, 15), 2, enrichIngredient),
+    mapWithConcurrency(ingredients.slice(0, 15), 2, (item) => enrichIngredient(item, enrichCtx)),
     mapWithConcurrency(tools.slice(0, 10), 2, enrichTool),
   ]);
 

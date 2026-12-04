@@ -431,3 +431,66 @@ export async function estimatePrice(input: EstimatePriceInput): Promise<Estimate
     throw new ApiError(502, "AI_ESTIMATE_FAILED", err instanceof Error ? err.message : "Estimasi harga gagal");
   }
 }
+
+const UOM_CONVERSION_JSON_SCHEMA = {
+  name: "uom_conversion_estimate",
+  strict: true,
+  schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["factor", "confidence", "note"],
+    properties: {
+      factor: { type: "string", pattern: "^\\d+(\\.\\d+)?$" },
+      confidence: { type: "string", enum: ["low", "medium", "high"] },
+      note: { type: "string" },
+    },
+  },
+} as const;
+
+export type UomConversionEstimate = {
+  factor: string;
+  confidence: "low" | "medium" | "high";
+  note: string;
+};
+
+export async function estimateUomConversion(input: {
+  ingredientName: string;
+  fromUomSymbol: string;
+  toUomSymbol: string;
+}): Promise<UomConversionEstimate> {
+  if (!env.GROQ_API_KEY) {
+    throw new ApiError(503, "AI_NOT_CONFIGURED", "GROQ_API_KEY belum dikonfigurasi");
+  }
+
+  const prompt = `Estimasi konversi satuan untuk bahan masak/kue.
+Bahan: ${input.ingredientName}
+Dari: 1 ${input.fromUomSymbol}
+Ke: ${input.toUomSymbol}
+
+Aturan:
+- Kembalikan factor sebagai angka desimal string, di mana 1 ${input.fromUomSymbol} = factor ${input.toUomSymbol}.
+- Gunakan estimasi berat/isi spesifik bahan (bukan konversi volume generik saja, kecuali memang identik).
+- Bersikap konservatif. Jika sangat tidak yakin, confidence "low" dan beri catatan.
+- Jangan mengarang presisi palsu.
+- Kembalikan JSON saja.`;
+
+  const json = await groqChat({
+    model: env.GROQ_MODEL ?? "openai/gpt-oss-20b",
+    temperature: 0.1,
+    response_format: { type: "json_schema", json_schema: UOM_CONVERSION_JSON_SCHEMA },
+    messages: [
+      { role: "system", content: "Kamu estimator konversi satuan bahan masak. Jawab JSON saja." },
+      { role: "user", content: prompt },
+    ],
+  });
+
+  const content = json?.choices?.[0]?.message?.content;
+  const parsed = typeof content === "string" ? JSON.parse(content) : content;
+  const factorNum = Number(parsed?.factor);
+  if (!Number.isFinite(factorNum) || factorNum <= 0) {
+    throw new ApiError(502, "AI_BAD_RESPONSE", "Faktor konversi AI tidak valid");
+  }
+  const confidence = ["low", "medium", "high"].includes(parsed?.confidence) ? parsed.confidence : "low";
+  const note = typeof parsed?.note === "string" ? parsed.note.slice(0, 300) : "Estimasi AI";
+  return { factor: String(factorNum), confidence, note };
+}

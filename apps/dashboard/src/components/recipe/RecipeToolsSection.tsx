@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { SectionTitle, inputCls } from "@/components/app-shell";
+import { Card, SectionTitle, inputCls } from "@/components/app-shell";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useTools } from "@/hooks/use-tools";
 import { toolsApi } from "@/lib/endpoints/tools";
@@ -26,7 +26,36 @@ interface RecipeToolsSectionProps {
   onResolvedTools?: (byId: Record<string, any>) => void;
 }
 
-export function RecipeToolsSection({ tools, onChange, returnTo, onResolvedTools }: RecipeToolsSectionProps) {
+const CONFIDENCE_META: Record<"high" | "medium" | "low", { label: string; cls: string }> = {
+  high: { label: "Akurasi tinggi", cls: "bg-emerald-100 text-emerald-800" },
+  medium: { label: "Cek ulang", cls: "bg-amber-100 text-amber-800" },
+  low: { label: "Perlu dicek", cls: "bg-rose-100 text-rose-800" },
+};
+
+const compactInputCls = `${inputCls} h-9 py-1.5 text-sm`;
+const microLabelCls = "mb-1 block text-[11px] font-medium text-muted-foreground";
+
+function formatRupiah(value: string | number | undefined): string {
+  if (value === undefined || value === null || value === "") return "";
+  const raw = String(value).replace(/[^\d]/g, "");
+  if (!raw) return "";
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return "";
+  return `Rp ${n.toLocaleString("id-ID")}`;
+}
+
+function parseRupiahInput(value: string): string {
+  const digits = value.replace(/[^\d]/g, "");
+  if (!digits) return "";
+  return String(Number(digits));
+}
+
+export function RecipeToolsSection({
+  tools,
+  onChange,
+  returnTo,
+  onResolvedTools,
+}: RecipeToolsSectionProps) {
   const [toolQ, setToolQ] = useState("");
   const [knownTools, setKnownTools] = useState<Record<string, any>>({});
   const toolsQuery = useTools({ pageSize: 5, q: toolQ || undefined });
@@ -64,7 +93,9 @@ export function RecipeToolsSection({ tools, onChange, returnTo, onResolvedTools 
 
   useEffect(() => {
     if (toolsQuery.error) {
-      toast.error(toolsQuery.error instanceof Error ? toolsQuery.error.message : "Gagal memuat alat");
+      toast.error(
+        toolsQuery.error instanceof Error ? toolsQuery.error.message : "Gagal memuat alat",
+      );
     }
   }, [toolsQuery.error]);
 
@@ -109,77 +140,129 @@ export function RecipeToolsSection({ tools, onChange, returnTo, onResolvedTools 
         Alat
       </SectionTitle>
 
-      <div className="-mt-2 space-y-2">
+      <div className="-mt-2 space-y-2.5">
         {tools.length === 0 && <p className="text-sm text-muted-foreground">Belum ada alat.</p>}
-        {tools.map((t) => (
-          <div key={t.key} className="space-y-2 rounded-lg border border-border/60 p-2">
-            <div className="flex gap-2">
-              <div className="flex-[3] space-y-1">
-                {t.isNew || (!t.toolId && t.toolName) ? (
-                  <>
-                    <input
-                      value={t.toolName ?? ""}
-                      onChange={(e) => updateLine(t.key, { toolName: e.target.value } as any)}
-                      placeholder="Nama alat baru"
-                      className={inputCls}
+        {tools.map((t) => {
+          const isAiNew = Boolean(t.isNew || (!t.toolId && t.toolName));
+          const conf = t.aiConfidence ? CONFIDENCE_META[t.aiConfidence] : null;
+
+          if (!isAiNew) {
+            return (
+              <Card key={t.key} className="p-2.5">
+                <div className="flex items-end gap-2">
+                  <div className="min-w-0 flex-1">
+                    <label className={microLabelCls}>Nama Alat</label>
+                    <SearchableSelect
+                      value={t.toolId}
+                      onChange={(nextToolId) => updateLine(t.key, { toolId: nextToolId })}
+                      options={toolOptions}
+                      placeholder="Cari alat..."
+                      emptyText="Alat tidak ditemukan"
+                      onSearch={setToolQ}
+                      isSearching={toolsQuery.isLoading}
+                      disableClientFilter
                     />
-                    <div className="flex flex-wrap items-center gap-1 text-[11px] text-amber-700">
-                      <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium">Baru dari scan/AI</span>
-                      {t.aiConfidence && <span>confidence: {t.aiConfidence}</span>}
-                    </div>
-                  </>
-                ) : (
-                  <SearchableSelect
-                    value={t.toolId}
-                    onChange={(nextToolId) => updateLine(t.key, { toolId: nextToolId })}
-                    options={toolOptions}
-                    placeholder="Cari alat..."
-                    emptyText="Alat tidak ditemukan"
-                    onSearch={setToolQ}
-                    isSearching={toolsQuery.isLoading}
-                    disableClientFilter
+                  </div>
+                  <div className="w-20 shrink-0">
+                    <label className={microLabelCls}>Jumlah Unit</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={t.quantity}
+                      onChange={(e) => updateLine(t.key, { quantity: Number(e.target.value) })}
+                      className={`${compactInputCls} text-center`}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onChange(tools.filter((x) => x.key !== t.key))}
+                    aria-label="Hapus alat"
+                    className="flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-destructive"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </Card>
+            );
+          }
+
+          return (
+            <Card key={t.key} className="space-y-2.5 p-3">
+              {/* Header ringkas: Badge AI + Confidence + Hapus */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800">
+                    <Sparkles className="h-3 w-3" />
+                    Alat baru (AI)
+                  </span>
+                  {conf && (
+                    <span className={`rounded-full px-2 py-0.5 font-medium ${conf.cls}`}>
+                      {conf.label}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onChange(tools.filter((x) => x.key !== t.key))}
+                  aria-label="Hapus alat"
+                  className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-destructive"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Baris 1: Nama alat penuh (tidak terpotong) */}
+              <div>
+                <label className={microLabelCls}>Nama Alat</label>
+                <input
+                  value={t.toolName ?? ""}
+                  onChange={(e) => updateLine(t.key, { toolName: e.target.value })}
+                  placeholder="Contoh: Oven, Mixer"
+                  className={compactInputCls}
+                />
+              </div>
+
+              {/* Baris 2: Jumlah, Harga Beli, dan Masa Pakai sejajar */}
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className={microLabelCls}>Jumlah Unit</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={t.quantity}
+                    onChange={(e) => updateLine(t.key, { quantity: Number(e.target.value) })}
+                    className={`${compactInputCls} text-center`}
                   />
-                )}
+                </div>
+                <div>
+                  <label className={microLabelCls}>Est. Harga Beli</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="Rp 0"
+                    value={formatRupiah(t.purchaseCost)}
+                    onChange={(e) => updateLine(t.key, { purchaseCost: parseRupiahInput(e.target.value) })}
+                    className={compactInputCls}
+                  />
+                </div>
+                <div>
+                  <label className={microLabelCls}>Masa Pakai (kali)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    placeholder="60"
+                    value={t.usefulLife ?? ""}
+                    onChange={(e) =>
+                      updateLine(t.key, { usefulLife: Math.max(1, Number(e.target.value) || 1) })
+                    }
+                    className={`${compactInputCls} text-center`}
+                  />
+                </div>
               </div>
-              <input
-                type="number"
-                min={1}
-                value={t.quantity}
-                onChange={(e) => updateLine(t.key, { quantity: Number(e.target.value) })}
-                className={`${inputCls} w-20 text-center`}
-              />
-              <button
-                type="button"
-                onClick={() => onChange(tools.filter((x) => x.key !== t.key))}
-                className="px-1"
-              >
-                <Trash2 className="h-4 w-4 text-muted-foreground" />
-              </button>
-            </div>
-            {t.isNew && (
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  placeholder="Harga beli (AI, bisa diedit)"
-                  value={t.purchaseCost ?? ""}
-                  onChange={(e) => updateLine(t.key, { purchaseCost: e.target.value } as any)}
-                  className={inputCls}
-                />
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  placeholder="Masa pakai (x pakai)"
-                  value={t.usefulLife ?? ""}
-                  onChange={(e) => updateLine(t.key, { usefulLife: Math.max(1, Number(e.target.value) || 1) } as any)}
-                  className={inputCls}
-                />
-              </div>
-            )}
-          </div>
-        ))}
+            </Card>
+          );
+        })}
       </div>
     </>
   );

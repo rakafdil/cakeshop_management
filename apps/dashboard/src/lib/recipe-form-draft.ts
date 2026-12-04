@@ -1,5 +1,15 @@
 export const RECIPE_FORM_DRAFT_KEY = "recipe-form-draft";
 
+export type RecipeFormDraftIngConversion = {
+  fromUomId?: string;
+  fromUomSymbol?: string;
+  toUomId?: string;
+  toUomSymbol?: string;
+  factor: string;
+  confidence?: "high" | "medium" | "low";
+  note?: string;
+};
+
 export type RecipeFormDraftIng = {
   key: string;
   ingredientId: string;
@@ -10,6 +20,7 @@ export type RecipeFormDraftIng = {
   notes: string;
   isNew?: boolean;
   standardReferencePrice?: string;
+  uomConversion?: RecipeFormDraftIngConversion;
 };
 
 export type RecipeFormDraftTool = {

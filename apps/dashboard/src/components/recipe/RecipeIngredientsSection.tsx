@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Plus, Trash2 } from "lucide-react";
+import { Eye, EyeOff, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Card, SectionTitle, inputCls } from "@/components/app-shell";
@@ -7,6 +7,16 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useIngredients, useUoms } from "@/hooks/use-ingredients";
 import { ingredientsApi } from "@/lib/endpoints/ingredients";
 import { uid } from "@/lib/db/logic";
+
+export type IngLineConversion = {
+  fromUomId?: string;
+  fromUomSymbol?: string;
+  toUomId?: string;
+  toUomSymbol?: string;
+  factor: string;
+  confidence?: "high" | "medium" | "low";
+  note?: string;
+};
 
 export type IngLine = {
   key: string;
@@ -19,6 +29,7 @@ export type IngLine = {
   isNew?: boolean;
   aiConfidence?: "high" | "medium" | "low";
   standardReferencePrice?: string;
+  uomConversion?: IngLineConversion;
 };
 
 interface RecipeIngredientsSectionProps {
@@ -28,9 +39,40 @@ interface RecipeIngredientsSectionProps {
   onResolvedIngredients?: (byId: Record<string, any>) => void;
 }
 
-export function RecipeIngredientsSection({ ings, onChange, returnTo, onResolvedIngredients }: RecipeIngredientsSectionProps) {
+const CONFIDENCE_META: Record<"high" | "medium" | "low", { label: string; cls: string }> = {
+  high: { label: "Akurasi tinggi", cls: "bg-emerald-100 text-emerald-800" },
+  medium: { label: "Cek ulang", cls: "bg-amber-100 text-amber-800" },
+  low: { label: "Perlu dicek", cls: "bg-rose-100 text-rose-800" },
+};
+
+const compactInputCls = `${inputCls} h-9 py-1.5 text-sm`;
+const microLabelCls = "mb-1 block text-[11px] font-medium text-muted-foreground";
+
+function formatRupiah(value: string | number | undefined): string {
+  if (value === undefined || value === null || value === "") return "";
+  const raw = String(value).replace(/[^\d]/g, "");
+  if (!raw) return "";
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return "";
+  return `Rp ${n.toLocaleString("id-ID")}`;
+}
+
+function parseRupiahInput(value: string): string {
+  const digits = value.replace(/[^\d]/g, "");
+  if (!digits) return "";
+  return String(Number(digits));
+}
+
+export function RecipeIngredientsSection({
+  ings,
+  onChange,
+  returnTo,
+  onResolvedIngredients,
+}: RecipeIngredientsSectionProps) {
   const [ingredientQ, setIngredientQ] = useState("");
   const [knownIngredients, setKnownIngredients] = useState<Record<string, any>>({});
+  const [compactMode, setCompactMode] = useState(false);
+
   const ingredientsQuery = useIngredients({ pageSize: 5, q: ingredientQ || undefined });
   const uomsQuery = useUoms();
 
@@ -45,8 +87,6 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo, onResolvedI
       return next;
     });
   }, [ingredients]);
-
-  const allKnownIngredients = useMemo(() => Object.values(knownIngredients), [knownIngredients]);
 
   useEffect(() => {
     onResolvedIngredients?.(knownIngredients);
@@ -91,8 +131,12 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo, onResolvedI
       if (compat.length === 0) return l;
       if (compat.some((u) => u.id === l.uomId)) return l;
       changed = true;
-      const ing = knownIngredients[l.ingredientId] ?? ingredients.find((i) => i.id === l.ingredientId);
-      const preferred = ing?.purchaseUomId && compat.some((u) => u.id === ing.purchaseUomId) ? ing.purchaseUomId : compat[0]!.id;
+      const ing =
+        knownIngredients[l.ingredientId] ?? ingredients.find((i) => i.id === l.ingredientId);
+      const preferred =
+        ing?.purchaseUomId && compat.some((u) => u.id === ing.purchaseUomId)
+          ? ing.purchaseUomId
+          : compat[0]!.id;
       return { ...l, uomId: preferred };
     });
     if (changed) onChange(next);
@@ -101,7 +145,8 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo, onResolvedI
   const defaultUomId = (ingredientId: string) => {
     const ing = knownIngredients[ingredientId] ?? ingredients.find((i) => i.id === ingredientId);
     const compat = compatibleUoms(ingredientId);
-    if (ing?.purchaseUomId && compat.some((u) => u.id === ing.purchaseUomId)) return ing.purchaseUomId;
+    if (ing?.purchaseUomId && compat.some((u) => u.id === ing.purchaseUomId))
+      return ing.purchaseUomId;
     return compat[0]?.id ?? uoms[0]?.id ?? "";
   };
 
@@ -123,7 +168,7 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo, onResolvedI
     onChange(ings.map((item) => (item.key === key ? { ...item, ...patch } : item)));
   };
 
-  const ingredientOptions = (() => {
+  const ingredientOptions = useMemo(() => {
     const base = ingredients.map((i) => {
       const purchaseUom = uoms.find((u) => u.id === i.purchaseUomId);
       return {
@@ -144,13 +189,23 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo, onResolvedI
       });
     }
     return base;
-  })();
+  }, [ingredients, uoms, ings, knownIngredients]);
 
   return (
     <>
       <SectionTitle
         action={
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            {ings.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setCompactMode((v) => !v)}
+                className="flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+              >
+                {compactMode ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                {compactMode ? "Detail" : "Ringkas"}
+              </button>
+            )}
             <Link
               to="/inventory/form"
               search={{ type: "ingredient", ...(returnTo ? { returnTo } : {}) }}
@@ -171,99 +226,207 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo, onResolvedI
           </div>
         }
       >
-        Bahan
+        Bahan{" "}
+        {ings.length > 0 && (
+          <span className="text-sm font-normal text-muted-foreground">({ings.length})</span>
+        )}
       </SectionTitle>
 
       <div className="-mt-2 space-y-2.5">
         {ings.length === 0 && <p className="text-sm text-muted-foreground">Belum ada bahan.</p>}
-        {ings.map((l) => (
-          <Card key={l.key} className="space-y-2.5 p-3">
-            <div className="flex gap-2">
-              <div className="flex-1 space-y-1">
-                {l.isNew || (!l.ingredientId && l.ingredientName) ? (
-                  <>
+        {ings.map((l) => {
+          const isAiNew = Boolean(l.isNew || (!l.ingredientId && l.ingredientName));
+          const conf = l.aiConfidence ? CONFIDENCE_META[l.aiConfidence] : null;
+
+          return (
+            <Card key={l.key} className="space-y-2.5 p-3">
+              {/* Header badge AI jika item baru */}
+              {isAiNew && (
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800">
+                      <Sparkles className="h-3 w-3" />
+                      Bahan baru (AI)
+                    </span>
+                    {conf && (
+                      <span className={`rounded-full px-2 py-0.5 font-medium ${conf.cls}`}>
+                        {conf.label}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onChange(ings.filter((x) => x.key !== l.key))}
+                    aria-label="Hapus bahan"
+                    className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-destructive"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+
+              {/* Baris 1: Nama Bahan */}
+              <div className="flex items-end gap-2">
+                <div className="min-w-0 flex-1">
+                  <label className={microLabelCls}>Nama Bahan</label>
+                  {isAiNew ? (
                     <input
                       value={l.ingredientName ?? ""}
                       onChange={(e) => updateLine(l.key, { ingredientName: e.target.value })}
                       placeholder="Nama bahan baru"
-                      className={inputCls}
+                      className={compactInputCls}
                     />
-                    <div className="flex flex-wrap items-center gap-1 text-[11px] text-amber-700">
-                      <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium">Baru dari scan/AI</span>
-                      {l.aiConfidence && <span>confidence: {l.aiConfidence}</span>}
-                    </div>
-                  </>
-                ) : (
-                  <SearchableSelect
-                    value={l.ingredientId}
-                    options={ingredientOptions}
-                    placeholder="Cari nama bahan..."
-                    emptyText="Bahan tidak ditemukan"
-                    onSearch={setIngredientQ}
-                    isSearching={ingredientsQuery.isLoading}
-                    disableClientFilter
-                    onChange={(nextIngredientId) =>
-                      updateLine(l.key, {
-                        ingredientId: nextIngredientId,
-                        uomId: defaultUomId(nextIngredientId) || l.uomId,
-                      })
-                    }
-                  />
+                  ) : (
+                    <SearchableSelect
+                      value={l.ingredientId}
+                      options={ingredientOptions}
+                      placeholder="Cari nama bahan..."
+                      emptyText="Bahan tidak ditemukan"
+                      onSearch={setIngredientQ}
+                      isSearching={ingredientsQuery.isLoading}
+                      disableClientFilter
+                      onChange={(nextIngredientId) =>
+                        updateLine(l.key, {
+                          ingredientId: nextIngredientId,
+                          uomId: defaultUomId(nextIngredientId) || l.uomId,
+                        })
+                      }
+                    />
+                  )}
+                </div>
+                {!isAiNew && (
+                  <button
+                    type="button"
+                    onClick={() => onChange(ings.filter((x) => x.key !== l.key))}
+                    aria-label="Hapus bahan"
+                    className="flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-destructive"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => onChange(ings.filter((x) => x.key !== l.key))}
-                className="px-2"
-              >
-                <Trash2 className="h-4 w-4 text-muted-foreground" />
-              </button>
-            </div>
-            <div className="flex gap-2">
-              <input
-                type="number"
-                placeholder="Jumlah"
-                value={l.quantity}
-                onChange={(e) => updateLine(l.key, { quantity: e.target.value })}
-                className={`${inputCls} flex-1`}
-              />
-              <div className="flex-1">
-                <SearchableSelect
-                  value={l.uomId}
-                  onChange={(value) => {
-                    const sym = uoms.find((u: any) => u.id === value)?.symbol;
-                    updateLine(l.key, { uomId: value, ...(sym ? { uomSymbol: sym } : {}) } as any);
-                  }}
-                  placeholder="Cari satuan..."
-                  emptyText="Satuan tidak ditemukan"
-                  options={(l.isNew || (!l.ingredientId && l.ingredientName) ? uoms : compatibleUoms(l.ingredientId)).map((u: any) => ({
-                    value: u.id,
-                    label: `${u.name} (${u.symbol})`,
-                  }))}
-                />
+
+              {/* Baris 2: Takaran & Satuan */}
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className={microLabelCls}>Takaran</label>
+                  <input
+                    type="number"
+                    placeholder="0"
+                    value={l.quantity}
+                    onChange={(e) => updateLine(l.key, { quantity: e.target.value })}
+                    className={compactInputCls}
+                  />
+                </div>
+                <div>
+                  <label className={microLabelCls}>Satuan</label>
+                  <SearchableSelect
+                    value={l.uomId}
+                    onChange={(value) => {
+                      const sym = uoms.find((u: any) => u.id === value)?.symbol;
+                      const conv = l.uomConversion
+                        ? {
+                            ...l.uomConversion,
+                            fromUomId: value,
+                            ...(sym ? { fromUomSymbol: sym } : {}),
+                          }
+                        : undefined;
+                      updateLine(l.key, {
+                        uomId: value,
+                        ...(sym ? { uomSymbol: sym } : {}),
+                        ...(conv ? { uomConversion: conv } : {}),
+                      } as any);
+                    }}
+                    placeholder="Satuan..."
+                    emptyText="Satuan tidak ditemukan"
+                    options={(isAiNew ? uoms : compatibleUoms(l.ingredientId)).map((u: any) => ({
+                      value: u.id,
+                      label: `${u.name} (${u.symbol})`,
+                    }))}
+                  />
+                </div>
               </div>
-            </div>
-            {l.isNew && (
-              <input
-                type="number"
-                min="0"
-                step="any"
-                placeholder="Harga referensi (estimasi AI, bisa diedit)"
-                value={l.standardReferencePrice ?? ""}
-                onChange={(e) => updateLine(l.key, { standardReferencePrice: e.target.value } as any)}
-                className={inputCls}
-              />
-            )}
-            <input
-              placeholder="Catatan (opsional)"
-              value={l.notes}
-              onChange={(e) => updateLine(l.key, { notes: e.target.value })}
-              className={inputCls}
-            />
-          </Card>
-        ))}
+
+              {/* Baris 3: Harga Referensi & Catatan sejajar (disembunyikan saat Mode Ringkas) */}
+              {!compactMode &&
+                (l.isNew ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className={microLabelCls}>Est. Harga Beli</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Rp 0"
+                        value={formatRupiah(l.standardReferencePrice)}
+                        onChange={(e) =>
+                          updateLine(l.key, { standardReferencePrice: parseRupiahInput(e.target.value) } as any)
+                        }
+                        className={compactInputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className={microLabelCls}>Catatan / Grup</label>
+                      <input
+                        placeholder="Misal: Bahan A"
+                        value={l.notes}
+                        onChange={(e) => updateLine(l.key, { notes: e.target.value })}
+                        className={compactInputCls}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <label className={microLabelCls}>Catatan (opsional)</label>
+                    <input
+                      placeholder="Misal: Bahan A, suhu ruang"
+                      value={l.notes}
+                      onChange={(e) => updateLine(l.key, { notes: e.target.value })}
+                      className={compactInputCls}
+                    />
+                  </div>
+                ))}
+
+              {/* Blok Konversi UOM jika ada */}
+              {!compactMode && l.uomConversion && (
+                <div className="space-y-1.5 rounded-lg border border-blue-200 bg-blue-50/80 p-2.5 text-xs text-blue-900">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="font-medium">Konversi Satuan (AI)</span>
+                    {l.uomConversion.confidence && (
+                      <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-medium">
+                        {CONFIDENCE_META[l.uomConversion.confidence]?.label ??
+                          l.uomConversion.confidence}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="whitespace-nowrap">
+                      1 {l.uomConversion.fromUomSymbol || l.uomSymbol || "satuan"} =
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={l.uomConversion.factor}
+                      onChange={(e) =>
+                        updateLine(l.key, {
+                          uomConversion: { ...l.uomConversion!, factor: e.target.value },
+                        } as any)
+                      }
+                      className={`${inputCls} h-8 py-1 text-xs`}
+                    />
+                    <span className="whitespace-nowrap">
+                      {l.uomConversion.toUomSymbol || "satuan beli"}
+                    </span>
+                  </div>
+                  {l.uomConversion.note && (
+                    <p className="text-[11px] text-blue-800">{l.uomConversion.note}</p>
+                  )}
+                </div>
+              )}
+            </Card>
+          );
+        })}
       </div>
     </>
   );
 }
-  

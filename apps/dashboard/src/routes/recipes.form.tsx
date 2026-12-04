@@ -185,6 +185,19 @@ function RecipeForm() {
           aiConfidence: i?.confidence ?? i?.priceEstimate?.confidence,
           standardReferencePrice:
             i?.priceEstimate?.type === "ingredient" ? String(i.priceEstimate.suggestedPriceTotal ?? "") : undefined,
+          ...(i?.uomConversion?.factor
+            ? {
+                uomConversion: {
+                  ...(i.uomConversion.fromUomId ? { fromUomId: String(i.uomConversion.fromUomId) } : uomId ? { fromUomId: uomId } : {}),
+                  ...(i.uomConversion.fromUomSymbol ? { fromUomSymbol: String(i.uomConversion.fromUomSymbol) } : uomSymbol ? { fromUomSymbol: String(uomSymbol) } : {}),
+                  ...(i.uomConversion.toUomId ? { toUomId: String(i.uomConversion.toUomId) } : {}),
+                  ...(i.uomConversion.toUomSymbol ? { toUomSymbol: String(i.uomConversion.toUomSymbol) } : {}),
+                  factor: String(i.uomConversion.factor),
+                  ...(i.uomConversion.confidence ? { confidence: i.uomConversion.confidence } : {}),
+                  ...(i.uomConversion.note ? { note: String(i.uomConversion.note) } : {}),
+                },
+              }
+            : {}),
         };
       });
       setIngs(mapped);
@@ -412,19 +425,35 @@ function RecipeForm() {
   const hppIngs = validIngs.filter((l) => l.ingredientId && l.uomId);
   const hppTools = tools.filter((t) => t.toolId);
   const liveHpp = useMemo(
-    () =>
-      calculateClientHpp({
+    () => {
+      const dbConversions = (uomConversionsQuery.data?.data ?? []) as HppConversion[];
+      const suggestedConversions: HppConversion[] = ings.flatMap((l) => {
+        const c = l.uomConversion;
+        if (!l.ingredientId || !c?.factor || !(Number(c.factor) > 0)) return [];
+        const fromUomId = c.fromUomId || l.uomId;
+        const toUomId = c.toUomId || ingredientsById.get(l.ingredientId)?.purchaseUomId;
+        if (!fromUomId || !toUomId) return [];
+        return [{
+          ingredientId: l.ingredientId,
+          fromUomId,
+          toUomId,
+          conversionFactor: String(c.factor),
+        }];
+      });
+      return calculateClientHpp({
         ings: hppIngs,
         tools: hppTools,
         ingredientsById,
         toolsById,
-        conversions: (uomConversionsQuery.data?.data ?? []) as HppConversion[],
+        conversions: [...dbConversions, ...suggestedConversions],
         laborRatePerHour,
         difficulty,
         estimatedLaborMinutes: Number(minutes) || 0,
         riskBufferPercentage: riskBufferDecimal,
-      }),
+      });
+    },
     [
+      ings,
       hppIngs,
       hppTools,
       ingredientsById,
@@ -478,6 +507,18 @@ function RecipeForm() {
         ...(l.uomSymbol ? { uomSymbol: l.uomSymbol } : {}),
         notes: l.notes || null,
         ...(l.standardReferencePrice ? { standardReferencePrice: String(Number(l.standardReferencePrice)) } : {}),
+        ...(l.uomConversion?.factor && Number(l.uomConversion.factor) > 0
+          ? {
+              uomConversion: {
+                ...(l.uomConversion.fromUomId ? { fromUomId: l.uomConversion.fromUomId } : {}),
+                ...(l.uomConversion.fromUomSymbol || l.uomSymbol ? { fromUomSymbol: l.uomConversion.fromUomSymbol || l.uomSymbol } : {}),
+                ...(l.uomConversion.toUomId ? { toUomId: l.uomConversion.toUomId } : {}),
+                ...(l.uomConversion.toUomSymbol ? { toUomSymbol: l.uomConversion.toUomSymbol } : {}),
+                conversionFactor: String(Number(l.uomConversion.factor)),
+                ...(l.uomConversion.note ? { note: l.uomConversion.note } : {}),
+              },
+            }
+          : {}),
       })),
       tools: tools
         .filter((t) => t.toolId || t.toolName?.trim())

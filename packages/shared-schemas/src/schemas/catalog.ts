@@ -196,6 +196,15 @@ export const RecipeIngredientSchema = createSelectSchema(recipeIngredient);
 export const RecipeToolSchema = createSelectSchema(recipeTool);
 export const RecipeImageSchema = createSelectSchema(recipeImage);
 
+export const RecipeIngredientUomConversionInputSchema = z.object({
+  fromUomId: uuidField("From UOM ID").optional(),
+  fromUomSymbol: z.string().trim().max(30).optional(),
+  toUomId: uuidField("To UOM ID").optional(),
+  toUomSymbol: z.string().trim().max(30).optional(),
+  conversionFactor: positiveDecimalString("Faktor konversi"),
+  note: z.string().trim().max(500).optional(),
+});
+
 // POST /api/recipes/:id/ingredients (belum ada route)
 export const CreateRecipeIngredientInputSchema = z
   .object({
@@ -203,10 +212,12 @@ export const CreateRecipeIngredientInputSchema = z
     ingredientName: z.string().trim().min(1, "Nama bahan wajib diisi").max(200).optional(),
     quantity: positiveDecimalString("Jumlah bahan"),
     uomId: uuidField("UOM ID").optional(),
-    uomSymbol: z.string().trim().max(20).optional(),
+    uomSymbol: z.string().trim().max(30).optional(),
     notes: z.string().trim().optional().nullable(),
     // Optional enrichment/user-confirmed fields for new master creation
     standardReferencePrice: decimalString("Harga referensi bahan").optional(),
+    // Optional AI/user-confirmed conversion from recipe UOM to purchase UOM
+    uomConversion: RecipeIngredientUomConversionInputSchema.optional(),
   })
   .refine((d) => Boolean(d.ingredientId || d.ingredientName), {
     message: "ingredientId atau ingredientName wajib diisi",

@@ -11,6 +11,16 @@ export const ScanRecipeMatchSchema = z.object({
   normalizedName: z.string().trim().min(1),
 });
 
+export const ScanRecipeUomConversionSchema = z.object({
+  fromUomId: z.uuid().optional(),
+  fromUomSymbol: z.string().trim().min(1),
+  toUomId: z.uuid().optional(),
+  toUomSymbol: z.string().trim().min(1),
+  factor: z.string().trim().regex(/^\d+(\.\d+)?$/),
+  confidence: ScanRecipeItemConfidenceSchema.optional(),
+  note: z.string().trim().optional(),
+});
+
 export const ScanRecipeIngredientSchema = z.object({
   name: z.string().trim().min(1),
   quantity: z.string().trim().optional(),
@@ -20,6 +30,7 @@ export const ScanRecipeIngredientSchema = z.object({
   confidence: ScanRecipeItemConfidenceSchema.optional(),
   match: ScanRecipeMatchSchema.optional(),
   priceEstimate: EstimatePriceDataSchema.optional(),
+  uomConversion: ScanRecipeUomConversionSchema.optional(),
 });
 
 export const ScanRecipeToolSchema = z.object({

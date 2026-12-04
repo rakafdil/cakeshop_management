@@ -1,6 +1,6 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@bakery/database";
-import { ingredient, ingredientPriceHistory, tool, uom } from "@bakery/database/schema";
+import { ingredient, ingredientPriceHistory, tool, uom, uomConversion } from "@bakery/database/schema";
 import { badRequest } from "../../lib/errors";
 
 type DbClient = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -112,6 +112,62 @@ async function findUomId(tx: DbClient, uomId?: string, uomSymbol?: string): Prom
   throw badRequest(`Satuan "${symbol}" tidak ditemukan dan gagal dibuat.`);
 }
 
+type UomConversionInput = {
+  fromUomId?: string | undefined;
+  fromUomSymbol?: string | undefined;
+  toUomId?: string | undefined;
+  toUomSymbol?: string | undefined;
+  conversionFactor: string | number;
+  note?: string | undefined;
+};
+
+async function ensureIngredientUomConversion(
+  tx: DbClient,
+  params: { ingredientId: string; lineUomId: string; purchaseUomId: string; conversion: UomConversionInput },
+) {
+  const factor = Number(params.conversion.conversionFactor);
+  if (!Number.isFinite(factor) || factor <= 0) return;
+
+  const fromUomId = params.conversion.fromUomId?.trim()
+    ? await findUomId(tx, params.conversion.fromUomId, undefined)
+    : params.conversion.fromUomSymbol?.trim()
+      ? await findUomId(tx, undefined, params.conversion.fromUomSymbol)
+      : params.lineUomId;
+
+  const toUomId = params.conversion.toUomId?.trim()
+    ? await findUomId(tx, params.conversion.toUomId, undefined)
+    : params.conversion.toUomSymbol?.trim()
+      ? await findUomId(tx, undefined, params.conversion.toUomSymbol)
+      : params.purchaseUomId;
+
+  if (fromUomId === toUomId) return;
+
+  const [existing] = await tx
+    .select({ id: uomConversion.id })
+    .from(uomConversion)
+    .where(
+      and(
+        eq(uomConversion.ingredientId, params.ingredientId),
+        sql`(
+          (${uomConversion.fromUomId} = ${fromUomId} AND ${uomConversion.toUomId} = ${toUomId})
+          OR (${uomConversion.fromUomId} = ${toUomId} AND ${uomConversion.toUomId} = ${fromUomId})
+        )`,
+      ),
+    )
+    .limit(1);
+  if (existing) return; // isi kalau belum ada aja
+
+  await tx
+    .insert(uomConversion)
+    .values({
+      ingredientId: params.ingredientId,
+      fromUomId,
+      toUomId,
+      conversionFactor: String(factor),
+    })
+    .onConflictDoNothing();
+}
+
 export async function resolveRecipeIngredient(
   tx: DbClient,
   line: {
@@ -122,14 +178,21 @@ export async function resolveRecipeIngredient(
     uomSymbol?: string | undefined;
     notes?: string | null | undefined;
     standardReferencePrice?: string | undefined;
+    uomConversion?: UomConversionInput | undefined;
   },
 ) {
   let ingredientId = line.ingredientId?.trim();
   const ingredientName = line.ingredientName?.trim();
+  let purchaseUomId: string | undefined;
 
   if (ingredientId) {
-    const [existing] = await tx.select({ id: ingredient.id }).from(ingredient).where(eq(ingredient.id, ingredientId)).limit(1);
+    const [existing] = await tx
+      .select({ id: ingredient.id, purchaseUomId: ingredient.purchaseUomId })
+      .from(ingredient)
+      .where(eq(ingredient.id, ingredientId))
+      .limit(1);
     if (!existing) throw badRequest(`Bahan tidak ditemukan: ${ingredientId}`);
+    purchaseUomId = existing.purchaseUomId;
   } else if (ingredientName) {
     const normalized = normalizeMasterName(ingredientName);
     const [existing] = await tx
@@ -139,8 +202,19 @@ export async function resolveRecipeIngredient(
       .limit(1);
     if (existing) {
       ingredientId = existing.id;
+      purchaseUomId = existing.purchaseUomId;
     } else {
-      const purchaseUomId = await findUomId(tx, line.uomId, line.uomSymbol);
+      const lineUomId = await findUomId(tx, line.uomId, line.uomSymbol);
+      // Prefer AI/explicit conversion target as purchase UOM for new ingredient (price estimate is usually per purchase UOM)
+      let purchaseUomIdResolved = lineUomId;
+      if (line.uomConversion?.toUomId || line.uomConversion?.toUomSymbol) {
+        try {
+          purchaseUomIdResolved = await findUomId(tx, line.uomConversion.toUomId, line.uomConversion.toUomSymbol);
+        } catch {
+          purchaseUomIdResolved = lineUomId;
+        }
+      }
+      purchaseUomId = purchaseUomIdResolved;
       const standardReferencePrice = line.standardReferencePrice ?? "0";
       const formattedName = formatDisplayName(ingredientName);
       const [created] = await tx
@@ -165,10 +239,18 @@ export async function resolveRecipeIngredient(
           priceType: "ESTIMATED",
         });
       }
+      if (line.uomConversion) {
+        await ensureIngredientUomConversion(tx, {
+          ingredientId: created.id,
+          lineUomId,
+          purchaseUomId,
+          conversion: line.uomConversion,
+        });
+      }
       return {
         ingredientId: created.id,
         quantity: String(line.quantity),
-        uomId: purchaseUomId,
+        uomId: lineUomId,
         notes: line.notes ?? null,
       };
     }
@@ -177,6 +259,14 @@ export async function resolveRecipeIngredient(
   }
 
   const uomId = await findUomId(tx, line.uomId, line.uomSymbol);
+  if (line.uomConversion && purchaseUomId) {
+    await ensureIngredientUomConversion(tx, {
+      ingredientId: ingredientId!,
+      lineUomId: uomId,
+      purchaseUomId,
+      conversion: line.uomConversion,
+    });
+  }
   return {
     ingredientId: ingredientId!,
     quantity: String(line.quantity),

@@ -178,6 +178,7 @@ export async function resolveRecipeIngredient(
     uomSymbol?: string | undefined;
     notes?: string | null | undefined;
     standardReferencePrice?: string | undefined;
+    standardPurchaseQty?: string | undefined;
     uomConversion?: UomConversionInput | undefined;
   },
 ) {
@@ -216,6 +217,7 @@ export async function resolveRecipeIngredient(
       }
       purchaseUomId = purchaseUomIdResolved;
       const standardReferencePrice = line.standardReferencePrice ?? "0";
+      const standardPurchaseQty = line.standardPurchaseQty ?? "1";
       const formattedName = formatDisplayName(ingredientName);
       const [created] = await tx
         .insert(ingredient)
@@ -223,6 +225,7 @@ export async function resolveRecipeIngredient(
           name: formattedName,
           purchaseUomId,
           standardReferencePrice,
+          standardPurchaseQty,
           currentStock: "0",
           minimumStock: "0",
           isActive: true,
@@ -233,6 +236,7 @@ export async function resolveRecipeIngredient(
         await tx.insert(ingredientPriceHistory).values({
           ingredientId: created.id,
           price: standardReferencePrice,
+          purchaseQty: standardPurchaseQty,
           previousPrice: null,
           actualPurchasePrice: null,
           isDiscounted: false,

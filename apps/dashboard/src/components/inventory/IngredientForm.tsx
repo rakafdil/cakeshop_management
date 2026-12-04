@@ -123,12 +123,15 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
       setUomId(ex.purchaseUomId);
       setMin(ex.minimumStock);
       setActive(ex.isActive);
-      const existingPrice = ex.standardReferencePrice != null ? String(ex.standardReferencePrice) : "";
-      const normalizedPrice = existingPrice !== "" && Number(existingPrice) > 0 ? sanitizeDigits(existingPrice.split(".")[0] ?? existingPrice) : "";
+      const existingPrice = ex.standardReferencePrice != null ? Number(ex.standardReferencePrice) : 0;
+      const existingQty = ex.standardPurchaseQty != null ? Number(ex.standardPurchaseQty) : 1;
+      const normalizedQty = Number.isFinite(existingQty) && existingQty > 0 ? String(existingQty) : "1";
+      const total = existingPrice > 0 ? existingPrice * (Number(normalizedQty) || 1) : 0;
+      const normalizedPrice = total > 0 ? sanitizeDigits(String(Math.round((total + Number.EPSILON) * 100) / 100)) : "";
       setPriceTotal(normalizedPrice);
-      setPriceQty("1");
+      setPriceQty(normalizedQty);
       setInitialPriceTotal(normalizedPrice);
-      setInitialPriceQty("1");
+      setInitialPriceQty(normalizedQty);
       setHydratedId(ex.id);
     }
   }, [id, ex, hydratedId]);
@@ -253,7 +256,7 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
         const perUnit = total / qty;
         await addPriceMutation.mutateAsync({
           id: response.id,
-          body: { price: String(Number(perUnit.toFixed(6))) },
+          body: { price: String(Number(perUnit.toFixed(6))), purchaseQty: String(qty) },
         });
       }
 

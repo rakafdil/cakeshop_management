@@ -345,7 +345,8 @@ ingredientPriceHistoryRoutes.post(
   zValid("json", CreateIngredientPriceHistoryInputSchema),
   async (c) => {
     const id = c.req.param("id");
-    const { price } = await c.req.json<{ price: string }>();
+    const { price, purchaseQty } = await c.req.json<{ price: string; purchaseQty?: string }>();
+    const qty = purchaseQty ?? "1";
     const [previous] = await db
       .select({ price: ingredientPriceHistory.price })
       .from(ingredientPriceHistory)
@@ -354,8 +355,15 @@ ingredientPriceHistoryRoutes.post(
       .limit(1);
     const [created] = await db
       .insert(ingredientPriceHistory)
-      .values({ ingredientId: id, price, previousPrice: previous?.price ?? null })
+      .values({ ingredientId: id, price, purchaseQty: qty, previousPrice: previous?.price ?? null })
       .returning();
+
+    // Sync harga patokan bahan agar form/HPP bisa menampilkan & memakai harga terbaru.
+    await db
+      .update(ingredient)
+      .set({ standardReferencePrice: price, standardPurchaseQty: qty, updatedAt: new Date() })
+      .where(eq(ingredient.id, id));
+
     return c.json({ data: created }, 201);
   },
 );

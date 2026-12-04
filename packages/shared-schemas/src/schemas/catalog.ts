@@ -174,10 +174,13 @@ export const IngredientPriceHistorySchema = createSelectSchema(
   ingredientPriceHistory,
 );
 
-// POST /api/ingredients/:id/price-history -> { price }
+// POST /api/ingredients/:id/price-history -> { price, purchaseQty? }
 // ingredientId dari path; previousPrice & changedAt diisi server.
 export const CreateIngredientPriceHistoryInputSchema = z.object({
-  price: decimalString("Harga"),
+  // harga per 1 satuan beli (standardReferencePrice)
+  price: decimalString("Harga per satuan"),
+  // jumlah satuan beli saat harga ini dicatat (mis. 500 untuk 500g). Default 1.
+  purchaseQty: positiveDecimalString("Jumlah satuan beli").optional(),
 });
 
 // GET /api/ingredients/:id/price-history -> query pagination (tanpa q)
@@ -216,6 +219,7 @@ export const CreateRecipeIngredientInputSchema = z
     notes: z.string().trim().optional().nullable(),
     // Optional enrichment/user-confirmed fields for new master creation
     standardReferencePrice: decimalString("Harga referensi bahan").optional(),
+    standardPurchaseQty: positiveDecimalString("Jumlah satuan beli").optional(),
     // Optional AI/user-confirmed conversion from recipe UOM to purchase UOM
     uomConversion: RecipeIngredientUomConversionInputSchema.optional(),
   })

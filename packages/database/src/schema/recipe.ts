@@ -55,6 +55,8 @@ export const ingredient = pgTable('ingredient', {
   purchaseUomId: uuid('purchase_uom_id').notNull().references(() => uom.id, { onDelete: 'restrict' }),
   // + Harga patokan standar untuk kalkulasi HPP/baseline resep
   standardReferencePrice: decimal('standard_reference_price', { precision: 14, scale: 2 }).notNull().default('0'),
+  // + Jumlah satuan beli untuk harga patokan (mis. Rp40.000 untuk 500 g => qty 500)
+  standardPurchaseQty: decimal('standard_purchase_qty', { precision: 14, scale: 3 }).notNull().default('1'),
   currentStock: decimal('current_stock', { precision: 14, scale: 3 }).notNull().default('0'),
   minimumStock: decimal('minimum_stock', { precision: 14, scale: 3 }).notNull().default('0'),
   isActive: boolean('is_active').notNull().default(true),
@@ -63,6 +65,7 @@ export const ingredient = pgTable('ingredient', {
 }, (t) => [
   index('idx_ingredient_low_stock').on(t.currentStock).where(sql`${t.isActive} = true`),
   check('ck_ingredient_standard_ref_price', sql`${t.standardReferencePrice} >= 0`),
+  check('ck_ingredient_standard_purchase_qty', sql`${t.standardPurchaseQty} > 0`),
   check('ck_ingredient_current_stock', sql`${t.currentStock} >= 0`),
   check('ck_ingredient_minimum_stock', sql`${t.minimumStock} >= 0`),
 ]);
@@ -74,6 +77,8 @@ export const ingredientPriceHistory = pgTable('ingredient_price_history', {
   previousPrice: decimal('previous_price', { precision: 14, scale: 2 }),
   // + Harga beli riil, flag promo/voucher, dan pembeda tipe harga
   actualPurchasePrice: decimal('actual_purchase_price', { precision: 14, scale: 2 }),
+  // + Jumlah satuan beli saat harga dicatat (mis. 500 untuk 500g)
+  purchaseQty: decimal('purchase_qty', { precision: 14, scale: 3 }).notNull().default('1'),
   isDiscounted: boolean('is_discounted').notNull().default(false),
   priceType: varchar('price_type', { length: 30 }).notNull().default('STANDARD'), // misal: 'STANDARD' | 'ACTUAL'
   changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
@@ -81,6 +86,7 @@ export const ingredientPriceHistory = pgTable('ingredient_price_history', {
   index('idx_iph_ingredient_date').on(t.ingredientId, t.changedAt.desc()),
   check('ck_iph_price', sql`${t.price} >= 0`),
   check('ck_iph_actual_purchase_price', sql`${t.actualPurchasePrice} >= 0`),
+  check('ck_iph_purchase_qty', sql`${t.purchaseQty} > 0`),
 ]);
 
 export const recipe = pgTable('recipe', {

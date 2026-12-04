@@ -1,0 +1,60 @@
+export const RECIPE_FORM_DRAFT_KEY = "recipe-form-draft";
+
+export type RecipeFormDraft = {
+  id: string | null;
+  productId?: string;
+  version?: string;
+  difficulty?: number;
+  minutes?: string;
+  riskBufferPercentage?: string;
+  steps?: string[];
+  ings?: Array<{ key: string; ingredientId: string; quantity: string; uomId: string; notes: string }>;
+  tools?: Array<{ key: string; toolId: string; quantity: number }>;
+  complete?: boolean;
+  targetMargin?: string;
+  finalPrice?: string;
+  activateProduct?: boolean;
+};
+
+export function readRecipeFormDraft(storage: Pick<Storage, "getItem">, currentId?: string | null): RecipeFormDraft | null {
+  try {
+    const raw = storage.getItem(RECIPE_FORM_DRAFT_KEY);
+    if (!raw) return null;
+    const draft = JSON.parse(raw) as any;
+    if (!draft || typeof draft !== "object") return null;
+    const draftId = draft.id ?? null;
+    const normalizedCurrentId = currentId ?? null;
+    if (draftId !== normalizedCurrentId) return null;
+    return draft as RecipeFormDraft;
+  } catch {
+    return null;
+  }
+}
+
+export function writeRecipeFormDraft(storage: Pick<Storage, "setItem">, draft: RecipeFormDraft): void {
+  storage.setItem(RECIPE_FORM_DRAFT_KEY, JSON.stringify(draft));
+}
+
+export function clearRecipeFormDraft(storage: Pick<Storage, "removeItem">): void {
+  storage.removeItem(RECIPE_FORM_DRAFT_KEY);
+}
+
+export function mergeAddedIngredient<T extends { ingredientId: string }>(
+  ings: T[],
+  ingredientId: string,
+  makeLine: (ingredientId: string) => T,
+): T[] {
+  if (!ingredientId) return ings;
+  if (ings.some((l) => l.ingredientId === ingredientId)) return ings;
+  return [...ings, makeLine(ingredientId)];
+}
+
+export function mergeAddedTool<T extends { toolId: string }>(
+  tools: T[],
+  toolId: string,
+  makeLine: (toolId: string) => T,
+): T[] {
+  if (!toolId) return tools;
+  if (tools.some((l) => l.toolId === toolId)) return tools;
+  return [...tools, makeLine(toolId)];
+}

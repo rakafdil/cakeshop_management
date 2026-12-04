@@ -16,6 +16,13 @@ import { useCreateRecipe, useDeleteRecipe, useRecipe, useUpdateRecipe } from "@/
 import { useTools } from "@/hooks/use-tools";
 import { http } from "@/lib/api";
 import { calculateClientHpp, type HppConversion, type HppIngredient, type HppTool } from "@/lib/recipe-hpp";
+import {
+  clearRecipeFormDraft,
+  mergeAddedIngredient,
+  mergeAddedTool,
+  readRecipeFormDraft,
+  writeRecipeFormDraft,
+} from "@/lib/recipe-form-draft";
 import { canBeComplete, targetMargin as getProductTargetMargin } from "@/lib/db/logic";
 import { useDb } from "@/lib/db/store";
 import type { ProductionType } from "@/lib/db/types";
@@ -41,7 +48,6 @@ export const Route = createFileRoute("/recipes/form")({
   component: RecipeForm,
 });
 
-const DRAFT_KEY = "recipe-form-draft";
 const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 10)}`;
 
 function RecipeForm() {
@@ -104,9 +110,92 @@ function RecipeForm() {
   const [resolvedIngredients, setResolvedIngredients] = useState<Record<string, any>>({});
   const [resolvedTools, setResolvedTools] = useState<Record<string, any>>({});
 
-  const restoredRef = useRef(false);
+  const hydratedRef = useRef(false);
+  const justHydratedRef = useRef(false);
+  const pendingAddedRef = useRef<{ ingredientId?: string; toolId?: string } | null>(null);
+  const draftWasRestoredRef = useRef(false);
 
-  // Initialize from loaded recipe
+  const applyDraft = (draft: any) => {
+    if (draft.productId) setProductId(draft.productId);
+    if (draft.version) setVersion(draft.version);
+    if (typeof draft.difficulty === "number") setDifficulty(draft.difficulty);
+    if (draft.minutes != null) setMinutes(String(draft.minutes));
+    if (draft.riskBufferPercentage != null)
+      setRiskBufferPercentage(String(draft.riskBufferPercentage));
+    if (Array.isArray(draft.steps) && draft.steps.length > 0) setSteps(draft.steps);
+    if (Array.isArray(draft.ings)) setIngs(draft.ings);
+    if (Array.isArray(draft.tools)) setTools(draft.tools);
+    if (typeof draft.complete === "boolean") setComplete(draft.complete);
+    if (draft.targetMargin != null) setTargetMargin(String(draft.targetMargin));
+    if (draft.finalPrice != null) setFinalPrice(String(draft.finalPrice));
+    if (typeof draft.activateProduct === "boolean") setActivateProduct(draft.activateProduct);
+  };
+
+  const mergeAddedItems = (ingredientId?: string, toolId?: string) => {
+    if (ingredientId) {
+      setIngs((prev) =>
+        mergeAddedIngredient(prev, ingredientId, (iid) => ({
+          key: uid("l"),
+          ingredientId: iid,
+          quantity: "",
+          uomId: "",
+          notes: "",
+        })),
+      );
+    }
+    if (toolId) {
+      setTools((prev) =>
+        mergeAddedTool(prev, toolId, (tid) => ({ key: uid("t"), toolId: tid, quantity: 1 })),
+      );
+    }
+  };
+
+  // Mount: restore draft (and merge added ingredient/tool) before persisting
+  useEffect(() => {
+    if (hydratedRef.current) return;
+    let restored = false;
+    const draft = readRecipeFormDraft(sessionStorage, id);
+    if (draft) {
+      applyDraft(draft);
+      restored = true;
+    }
+
+    if (restored) {
+      draftWasRestoredRef.current = true;
+      mergeAddedItems(addedIngredientId, addedToolId);
+      setInitialized(true);
+      hydratedRef.current = true;
+      justHydratedRef.current = true;
+    } else if (!id) {
+      mergeAddedItems(addedIngredientId, addedToolId);
+      setInitialized(true);
+      hydratedRef.current = true;
+      justHydratedRef.current = true;
+    } else {
+      // Edit mode, no matching draft: let API init load, then merge added items
+      if (addedIngredientId || addedToolId) {
+        pendingAddedRef.current = {
+          ...(addedIngredientId ? { ingredientId: addedIngredientId } : {}),
+          ...(addedToolId ? { toolId: addedToolId } : {}),
+        };
+      }
+      hydratedRef.current = true;
+      justHydratedRef.current = true;
+    }
+
+    if (addedIngredientId || addedToolId) {
+      nav({
+        search: (prev: Record<string, unknown>) => {
+          const { addedIngredientId: _a, addedToolId: _b, ...rest } = prev;
+          return rest;
+        },
+        replace: true,
+      } as never);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Initialize from loaded recipe (edit mode, no draft restored)
   useEffect(() => {
     if (!id || !existing || initialized) return;
     setProductId(existing.productId);
@@ -137,6 +226,13 @@ function RecipeForm() {
     setComplete(Boolean(existing.isComplete));
     setTargetMargin(String(Math.round(getProductTargetMargin(db, existing.productId) * 100)));
     setInitialized(true);
+    hydratedRef.current = true;
+    justHydratedRef.current = true;
+    const pending = pendingAddedRef.current;
+    if (pending) {
+      pendingAddedRef.current = null;
+      mergeAddedItems(pending.ingredientId, pending.toolId);
+    }
   }, [id, existing, initialized, db]);
 
   // Initialize defaults for new recipe when product is known
@@ -149,6 +245,7 @@ function RecipeForm() {
     if (!productId) return;
     const p = products.find((x) => x.id === productId) ?? fetchedSelectedProduct;
     if (!p) return;
+    if (draftWasRestoredRef.current) return;
     if (finalPrice === "" && Number(p.basePrice) > 0)
       setFinalPrice(String(Math.round(Number(p.basePrice))));
     setTargetMargin((prev) =>
@@ -158,38 +255,15 @@ function RecipeForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productId, products, fetchedSelectedProduct]);
 
-  // Restore draft when returning from add ingredient/tool
+  // Persist draft (skip first render after hydration to avoid overwriting with defaults)
   useEffect(() => {
-    if (restoredRef.current) return;
-    if (!addedIngredientId && !addedToolId) return;
-    try {
-      const raw = sessionStorage.getItem(DRAFT_KEY);
-      if (!raw) return;
-      const draft = JSON.parse(raw) as any;
-      if (draft.productId) setProductId(draft.productId);
-      if (draft.version) setVersion(draft.version);
-      if (typeof draft.difficulty === "number") setDifficulty(draft.difficulty);
-      if (draft.minutes != null) setMinutes(String(draft.minutes));
-      if (draft.riskBufferPercentage != null)
-        setRiskBufferPercentage(String(draft.riskBufferPercentage));
-      if (Array.isArray(draft.steps)) setSteps(draft.steps);
-      if (Array.isArray(draft.ings)) setIngs(draft.ings);
-      if (Array.isArray(draft.tools)) setTools(draft.tools);
-      if (typeof draft.complete === "boolean") setComplete(draft.complete);
-      if (draft.targetMargin != null) setTargetMargin(String(draft.targetMargin));
-      if (draft.finalPrice != null) setFinalPrice(String(draft.finalPrice));
-      if (typeof draft.activateProduct === "boolean") setActivateProduct(draft.activateProduct);
-      setInitialized(true);
-    } catch {
-      // ignore
-    } finally {
-      restoredRef.current = true;
+    if (!hydratedRef.current) return;
+    if (justHydratedRef.current) {
+      justHydratedRef.current = false;
+      return;
     }
-  }, [addedIngredientId, addedToolId]);
-
-  // Persist draft
-  useEffect(() => {
-    const draft = {
+    writeRecipeFormDraft(sessionStorage, {
+      id: id ?? null,
       productId,
       version,
       difficulty,
@@ -202,9 +276,9 @@ function RecipeForm() {
       targetMargin,
       finalPrice,
       activateProduct,
-    };
-    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    });
   }, [
+    id,
     productId,
     version,
     difficulty,
@@ -218,41 +292,6 @@ function RecipeForm() {
     finalPrice,
     activateProduct,
   ]);
-
-  // Apply added ingredient/tool
-  useEffect(() => {
-    if (!addedIngredientId && !addedToolId) return;
-    if (addedIngredientId) {
-      setIngs((prev) =>
-        prev.some((l) => l.ingredientId === addedIngredientId)
-          ? prev
-          : [
-              ...prev,
-              {
-                key: uid("l"),
-                ingredientId: addedIngredientId,
-                quantity: "",
-                uomId: "",
-                notes: "",
-              },
-            ],
-      );
-    }
-    if (addedToolId) {
-      setTools((prev) =>
-        prev.some((l) => l.toolId === addedToolId)
-          ? prev
-          : [...prev, { key: uid("t"), toolId: addedToolId, quantity: 1 }],
-      );
-    }
-    nav({
-      search: (prev: Record<string, unknown>) => {
-        const { addedIngredientId: _a, addedToolId: _b, ...rest } = prev;
-        return rest;
-      },
-      replace: true,
-    } as never);
-  }, [addedIngredientId, addedToolId, nav]);
 
   const handleProductChange = (nextProductId: string) => {
     setProductId(nextProductId);
@@ -375,7 +414,7 @@ function RecipeForm() {
       const saved = id
         ? await updateRecipe.mutateAsync({ id, body: payload })
         : await createRecipe.mutateAsync(payload);
-      sessionStorage.removeItem(DRAFT_KEY);
+      clearRecipeFormDraft(sessionStorage);
       toast.success("Resep disimpan");
       nav({ to: "/recipes/$id", params: { id: saved.id }, replace: true });
     } catch (e) {
@@ -387,7 +426,7 @@ function RecipeForm() {
     if (!id || !confirm("Hapus resep ini?")) return;
     try {
       await deleteRecipe.mutateAsync(id);
-      sessionStorage.removeItem(DRAFT_KEY);
+      clearRecipeFormDraft(sessionStorage);
       toast.success("Resep dihapus");
       nav({ to: "/kitchen", search: { tab: "resep" }, replace: true });
     } catch (e) {

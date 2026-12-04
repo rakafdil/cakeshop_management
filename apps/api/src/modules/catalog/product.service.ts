@@ -10,8 +10,22 @@ import {
   valuePropositionTemplate,
 } from '@bakery/database/schema';
 import type { CreateProductDto, UpdateProductDto } from '@bakery/shared-schemas';
-import { notFound } from '../../lib/errors';
+import { badRequest, notFound } from '../../lib/errors';
 import { deleteProductImagesByUrls } from '../../lib/storage';
+
+function normalizeBatchSize(
+  productionType: 'batch' | 'unit' | undefined,
+  batchSize: number | null | undefined,
+): number | null | undefined {
+  if (productionType === 'unit') return 1;
+  if (productionType === 'batch') {
+    if (batchSize == null || !Number.isInteger(batchSize) || batchSize < 1) {
+      throw badRequest('Ukuran batch wajib diisi (integer >= 1) untuk produk batch');
+    }
+    return batchSize;
+  }
+  return batchSize;
+}
 
 export async function listProducts(params: {
   page: number;
@@ -109,6 +123,7 @@ export async function createProduct(input: CreateProductDto) {
   const imageUrls =
     input.imageUrls ?? (input.imageUrl ? [input.imageUrl] : []);
   const imageUrl = input.imageUrl ?? imageUrls[0] ?? null;
+  const batchSize = normalizeBatchSize(input.productionType, input.batchSize ?? null);
 
   const created = await db.transaction(async (tx) => {
     const [inserted] = await tx
@@ -119,6 +134,7 @@ export async function createProduct(input: CreateProductDto) {
         imageUrl,
         imageUrls,
         productionType: input.productionType,
+        batchSize: batchSize ?? (input.productionType === 'unit' ? 1 : null),
         fulfillmentType: input.fulfillmentType ?? 'hybrid',
         marketSegment: input.marketSegment,
         basePrice: input.basePrice,
@@ -153,12 +169,20 @@ export async function createProduct(input: CreateProductDto) {
 }
 
 export async function updateProduct(id: string, input: UpdateProductDto) {
-  const existing = await db.select({ id: product.id }).from(product).where(eq(product.id, id)).limit(1);
+  const existing = await db
+    .select({ id: product.id, productionType: product.productionType, batchSize: product.batchSize })
+    .from(product)
+    .where(eq(product.id, id))
+    .limit(1);
   if (!existing[0]) {
     throw notFound('Produk tidak ditemukan');
   }
 
   const categoryIds = resolveCategoryIds(input);
+  const nextProductionType = input.productionType ?? existing[0].productionType;
+  const nextBatchSizeRaw =
+    input.batchSize !== undefined ? input.batchSize : existing[0].batchSize;
+  const normalizedBatchSize = normalizeBatchSize(nextProductionType, nextBatchSizeRaw ?? null);
 
   await db.transaction(async (tx) => {
     const updates: Partial<typeof product.$inferInsert> = {};
@@ -172,6 +196,9 @@ export async function updateProduct(id: string, input: UpdateProductDto) {
       updates.imageUrls = input.imageUrl ? [input.imageUrl] : [];
     }
     if (input.productionType !== undefined) updates.productionType = input.productionType;
+    if (input.productionType !== undefined || input.batchSize !== undefined) {
+      updates.batchSize = normalizedBatchSize ?? (nextProductionType === 'unit' ? 1 : null);
+    }
     if (input.fulfillmentType !== undefined) updates.fulfillmentType = input.fulfillmentType;
     if (input.marketSegment !== undefined) updates.marketSegment = input.marketSegment;
     if (input.basePrice !== undefined) updates.basePrice = input.basePrice;

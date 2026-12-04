@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Card, Field, Row, inputCls } from "@/components/app-shell";
 import { HppBreakdownDialog } from "@/components/recipe/HppBreakdownDialog";
 import { rupiah } from "@/lib/db/labels";
@@ -6,18 +7,19 @@ import type { ProductionType } from "@/lib/db/types";
 
 interface RecipePricingPanelProps {
   productionType: ProductionType;
+  productBatchSize?: number | null;
   materialCost: number;
   laborCost: number;
   toolDepreciation: number;
   riskBuffer: number;
-  totalHpp: number; // HPP termasuk risk buffer
+  totalHpp: number; // HPP total 1 batch resep (termasuk risk buffer)
   complexityMultiplier: number;
   difficultyLevel: number;
   estimatedLaborMinutes: number;
   laborRatePerHour: number;
   riskBufferPercentage: number; // decimal 0..1
   targetMargin: string;
-  finalPrice: string;
+  finalPrice: string; // harga jual final PER UNIT SKU
   activateProduct: boolean;
   onTargetMarginChange: (nextMargin: string) => void;
   onFinalPriceChange: (digits: string) => void;
@@ -32,6 +34,7 @@ const formatThousands = (digits: string) => {
 
 export function RecipePricingPanel({
   productionType,
+  productBatchSize,
   materialCost,
   laborCost,
   toolDepreciation,
@@ -49,26 +52,40 @@ export function RecipePricingPanel({
   onFinalPriceChange,
   onActivateProductChange,
 }: RecipePricingPanelProps) {
-  const unitLabel = productionType === "batch" ? "per batch" : "per pcs / unit";
+  const [simYieldUnits, setSimYieldUnits] = useState(() =>
+    String(productionType === "batch" ? Math.max(1, Math.floor(productBatchSize ?? 1)) : 1),
+  );
+
+  useEffect(() => {
+    if (productionType === "unit") {
+      setSimYieldUnits("1");
+      return;
+    }
+    if (productBatchSize && productBatchSize > 0) setSimYieldUnits(String(Math.floor(productBatchSize)));
+  }, [productionType, productBatchSize]);
+
+  const yieldUnits = productionType === "batch" ? Math.max(1, Math.floor(Number(simYieldUnits) || 1)) : 1;
+  const hppPerUnit = yieldUnits > 0 ? totalHpp / yieldUnits : totalHpp;
   const marginNum = Number(targetMargin);
   const isValidMargin = targetMargin !== "" && marginNum >= 0 && marginNum < 100;
 
-  const baselineSuggestedPrice =
-    totalHpp > 0 && isValidMargin ? recommendedPrice(totalHpp, marginNum / 100) : null;
+  // Harga jual disimpan sebagai per-unit SKU. Simulasi yield hanya sementara (tidak disimpan ke resep).
+  const baselineSuggestedPricePerUnit =
+    hppPerUnit > 0 && isValidMargin ? recommendedPrice(hppPerUnit, marginNum / 100) : null;
 
   const finalPriceNum = Number(finalPrice) || 0;
-  const grossProfit = finalPriceNum - totalHpp;
-  const actualMarginPct = finalPriceNum > 0 ? Math.round((grossProfit / finalPriceNum) * 100) : 0;
+  const grossProfitPerUnit = finalPriceNum - hppPerUnit;
+  const actualMarginPct = finalPriceNum > 0 ? Math.round((grossProfitPerUnit / finalPriceNum) * 100) : 0;
 
   return (
     <Card className="space-y-4 bg-secondary/50">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Kalkulasi Modal (HPP) & Harga Jual ({unitLabel})
+            Kalkulasi Modal (HPP) & Harga Jual
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Dihitung otomatis dari harga standar bahan, depresiasi alat, dan estimasi waktu kerja.
+            HPP dihitung untuk 1 batch resep. Harga jual disimpan per 1 unit SKU.
           </p>
         </div>
         <HppBreakdownDialog
@@ -87,19 +104,40 @@ export function RecipePricingPanel({
         />
       </div>
 
-      {/* Rincian Baseline HPP dari Resep */}
       <div className="space-y-1.5 rounded-xl border bg-background/80 p-3 text-sm">
-        <Row l="Modal bahan baku" v={rupiah(materialCost)} />
-        <Row l="Estimasi tenaga kerja" v={rupiah(laborCost)} />
-        <Row l="Depresiasi alat" v={rupiah(toolDepreciation)} />
-        <Row l="Buffer risiko" v={rupiah(riskBuffer)} />
+        <Row l="Modal bahan baku (1 batch)" v={rupiah(materialCost)} />
+        <Row l="Estimasi tenaga kerja (1 batch)" v={rupiah(laborCost)} />
+        <Row l="Depresiasi alat (1 batch)" v={rupiah(toolDepreciation)} />
+        <Row l="Buffer risiko (1 batch)" v={rupiah(riskBuffer)} />
         <div className="border-t pt-1.5">
-          <Row l={`Total HPP (${unitLabel})`} v={rupiah(totalHpp)} bold />
+          <Row l="Total HPP 1 batch resep" v={rupiah(totalHpp)} bold />
         </div>
       </div>
 
-      {/* Pengaturan Target Margin */}
-      <Field label="Target margin %" hint="Menentukan baseline harga rekomendasi dari HPP.">
+      {productionType === "batch" && (
+        <Field
+          label="Simulator hasil unit per batch (sementara)"
+          hint="Hanya untuk simulasi di halaman resep, tidak disimpan ke resep. Gunakan batch size produk sebagai acuan final."
+        >
+          <div className="relative w-40">
+            <input
+              type="number"
+              min={1}
+              step={1}
+              value={simYieldUnits}
+              onChange={(e) => setSimYieldUnits(e.target.value)}
+              className={`${inputCls} pr-14 tabular-nums`}
+            />
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">unit</span>
+          </div>
+        </Field>
+      )}
+
+      <div className="space-y-1.5 rounded-xl border bg-background/80 p-3 text-sm">
+        <Row l={`HPP per unit jual${productionType === "batch" ? ` (÷ ${yieldUnits})` : ""}`} v={rupiah(hppPerUnit)} bold />
+      </div>
+
+      <Field label="Target margin %" hint="Menentukan rekomendasi harga jual per unit.">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-28">
             <input
@@ -131,18 +169,17 @@ export function RecipePricingPanel({
         </div>
       </Field>
 
-      {/* Rekomendasi Baseline Harga */}
-      {baselineSuggestedPrice != null && (
+      {baselineSuggestedPricePerUnit != null && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-accent/30 bg-accent/10 px-3.5 py-2.5">
           <div>
             <p className="text-[11px] font-medium text-muted-foreground">
-              Rekomendasi harga (margin {marginNum}%)
+              Rekomendasi harga jual per unit (margin {marginNum}%)
             </p>
-            <p className="text-sm font-bold text-foreground">{rupiah(baselineSuggestedPrice)}</p>
+            <p className="text-sm font-bold text-foreground">{rupiah(baselineSuggestedPricePerUnit)} / unit</p>
           </div>
           <button
             type="button"
-            onClick={() => onFinalPriceChange(String(Math.round(baselineSuggestedPrice)))}
+            onClick={() => onFinalPriceChange(String(Math.round(baselineSuggestedPricePerUnit)))}
             className="shrink-0 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-foreground transition hover:opacity-90"
           >
             Pakai harga ini
@@ -150,10 +187,9 @@ export function RecipePricingPanel({
         </div>
       )}
 
-      {/* Input Harga Jual Final Keputusan User */}
       <Field
-        label={`Harga jual final (${unitLabel})`}
-        hint="Bisa dibulatkan atau disesuaikan secara manual dari harga rekomendasi."
+        label="Harga jual final per unit (SKU)"
+        hint="Harga yang disimpan ke produk adalah harga per 1 unit jual. Bisa dibulatkan manual."
       >
         <div className="relative">
           <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">
@@ -165,38 +201,32 @@ export function RecipePricingPanel({
             placeholder="0"
             value={formatThousands(finalPrice)}
             onChange={(e) => onFinalPriceChange(e.target.value.replace(/\D/g, ""))}
-            className={`${inputCls} pl-10 pr-24 text-base font-semibold tabular-nums`}
+            className={`${inputCls} pl-10 pr-20 text-base font-semibold tabular-nums`}
           />
-          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-            / {productionType === "batch" ? "batch" : "unit"}
-          </span>
+          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">/ unit</span>
         </div>
       </Field>
 
-      {/* Ringkasan Laba Aktual berdasarkan Harga Final User */}
-      {finalPriceNum > 0 && totalHpp > 0 && (
+      {finalPriceNum > 0 && hppPerUnit > 0 && (
         <div className="space-y-1 border-t pt-2.5 text-xs">
-          <Row
-            l="Estimasi laba kotor aktual"
-            v={`${rupiah(grossProfit)} (${actualMarginPct}%)`}
-            bold
-          />
-          {finalPriceNum < totalHpp && (
-            <p className="font-medium text-destructive">
-              Peringatan: Harga jual final lebih rendah dari modal HPP!
-            </p>
+          <Row l="Laba kotor per unit" v={`${rupiah(grossProfitPerUnit)} (${actualMarginPct}%)`} bold />
+          {productionType === "batch" && (
+            <div className="space-y-1 rounded-lg bg-background/70 p-2.5">
+              <p className="font-medium text-muted-foreground">Ringkasan 1 batch ({yieldUnits} unit)</p>
+              <Row l="Total HPP batch" v={rupiah(totalHpp)} />
+              <Row l="Potensi omzet batch" v={rupiah(finalPriceNum * yieldUnits)} />
+              <Row l="Profit batch" v={rupiah(grossProfitPerUnit * yieldUnits)} />
+            </div>
           )}
-          {baselineSuggestedPrice != null &&
-            finalPriceNum >= totalHpp &&
-            finalPriceNum < baselineSuggestedPrice && (
-              <p className="text-amber-600 dark:text-amber-400">
-                Harga jual di bawah rekomendasi target margin {marginNum}%.
-              </p>
-            )}
+          {finalPriceNum < hppPerUnit && (
+            <p className="font-medium text-destructive">Peringatan: Harga jual final lebih rendah dari HPP per unit!</p>
+          )}
+          {baselineSuggestedPricePerUnit != null && finalPriceNum >= hppPerUnit && finalPriceNum < baselineSuggestedPricePerUnit && (
+            <p className="text-amber-600 dark:text-amber-400">Harga jual di bawah rekomendasi target margin {marginNum}%.</p>
+          )}
         </div>
       )}
 
-      {/* Opsi langsung mengaktifkan produk saat resep & harga disimpan */}
       <label className="flex items-center justify-between border-t pt-3 text-sm font-medium">
         <span>Aktifkan produk di katalog setelah simpan</span>
         <input

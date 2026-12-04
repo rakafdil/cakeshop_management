@@ -642,6 +642,11 @@ function RecipeForm() {
 
             <RecipePricingPanel
               productionType={selectedProduct?.productionType ?? ("unit" as ProductionType)}
+              productBatchSize={
+                selectedProduct?.productionType === "batch"
+                  ? Number((selectedProduct as Record<string, unknown>)["batchSize"] ?? 1)
+                  : 1
+              }
               materialCost={liveHpp.materialCost}
               laborCost={liveHpp.laborCost}
               toolDepreciation={liveHpp.toolDepreciation}

@@ -8,10 +8,11 @@ import type { ProductionType } from "@/lib/db/types";
 interface ProductPricingSectionProps {
   productId?: string | undefined;
   productionType: ProductionType;
+  batchSize?: number | string | null | undefined;
   basePrice: string;
   margin: string;
-  recipeVersion?: string | number | undefined; 
-  recipeHpp: number | null;
+  recipeVersion?: string | number | undefined;
+  recipeHpp: number | null; // HPP resep = total 1 batch produksi
   onBasePriceChange: (digits: string) => void;
   onMarginChange: (margin: string) => void;
 }
@@ -25,6 +26,7 @@ const formatThousands = (digits: string) => {
 export function ProductPricingSection({
   productId,
   productionType,
+  batchSize,
   basePrice,
   margin,
   recipeVersion,
@@ -34,32 +36,43 @@ export function ProductPricingSection({
 }: ProductPricingSectionProps) {
   const [simulatedHpp, setSimulatedHpp] = useState("");
 
-  const unitLabel = productionType === "batch" ? "per batch" : "per pcs / unit";
+  const effectiveBatchSize =
+    productionType === "batch" ? Math.max(1, Math.floor(Number(batchSize) || 1)) : 1;
+  const unitLabel = "per unit jual";
   const basePriceNum = Number(basePrice) || 0;
   const marginNum = Number(margin);
   const isValidMargin = margin !== "" && marginNum >= 0 && marginNum < 100;
 
-  const effectiveHpp = recipeHpp ?? (simulatedHpp ? Number(simulatedHpp) : null);
+  // recipeHpp/simulatedHpp adalah HPP batch (total 1x resep). Harga jual disimpan per unit SKU.
+  const effectiveBatchHpp = recipeHpp ?? (simulatedHpp ? Number(simulatedHpp) : null);
+  const effectiveHppPerUnit =
+    effectiveBatchHpp != null && effectiveBatchHpp > 0
+      ? effectiveBatchHpp / effectiveBatchSize
+      : null;
   const suggestedPrice =
-    effectiveHpp != null && effectiveHpp > 0 && isValidMargin
-      ? recommendedPrice(effectiveHpp, marginNum / 100)
+    effectiveHppPerUnit != null && effectiveHppPerUnit > 0 && isValidMargin
+      ? recommendedPrice(effectiveHppPerUnit, marginNum / 100)
       : null;
 
   const renderSimulationSummary = () => {
-    if (effectiveHpp != null && effectiveHpp > 0 && suggestedPrice != null) {
-      const grossProfit = basePriceNum - effectiveHpp;
+    if (effectiveHppPerUnit != null && effectiveHppPerUnit > 0 && suggestedPrice != null) {
+      const grossProfit = basePriceNum - effectiveHppPerUnit;
       const actualMarginPct = basePriceNum > 0 ? Math.round((grossProfit / basePriceNum) * 100) : 0;
 
       return (
         <div className="space-y-2 border-t pt-2.5">
+          {productionType === "batch" && effectiveBatchHpp != null && (
+            <Row l={recipeHpp != null ? `HPP 1 batch (resep v${recipeVersion})` : "Modal / HPP simulasi (1 batch)"} v={rupiah(effectiveBatchHpp)} />
+          )}
           <Row
-            l={recipeHpp != null ? `HPP (resep v${recipeVersion})` : "Modal / HPP simulasi"}
-            v={rupiah(effectiveHpp)}
+            l={recipeHpp != null ? "HPP per unit jual" : "Modal / HPP simulasi per unit"}
+            v={`${rupiah(effectiveHppPerUnit)} / unit`}
+            bold={productionType !== "batch"}
           />
-          <Row l={`Harga jual disarankan (margin ${marginNum}%)`} v={rupiah(suggestedPrice)} bold />
+          <Row l={`Harga jual disarankan (margin ${marginNum}%)`} v={`${rupiah(suggestedPrice)} / unit`} bold />
           {basePriceNum > 0 && (
             <>
-              <Row l="Estimasi laba kotor" v={`${rupiah(grossProfit)} (${actualMarginPct}%)`} />
+              <Row l="Estimasi laba kotor per unit" v={`${rupiah(grossProfit)} (${actualMarginPct}%)`} />
               {basePriceNum < suggestedPrice && (
                 <p className="text-xs text-destructive">
                   Harga jual di bawah rekomendasi untuk target margin {marginNum}%.
@@ -67,12 +80,20 @@ export function ProductPricingSection({
               )}
             </>
           )}
+          {productionType === "batch" && basePriceNum > 0 && (
+            <div className="space-y-1 rounded-lg bg-background/70 p-2.5 text-xs">
+              <p className="font-medium text-muted-foreground">Ringkasan 1 batch ({effectiveBatchSize} unit jual)</p>
+              <Row l="Total HPP batch" v={rupiah((effectiveHppPerUnit ?? 0) * effectiveBatchSize)} />
+              <Row l="Potensi omzet batch" v={rupiah(basePriceNum * effectiveBatchSize)} />
+              <Row l="Profit batch" v={rupiah((basePriceNum - (effectiveHppPerUnit ?? 0)) * effectiveBatchSize)} />
+            </div>
+          )}
           <button
             type="button"
-            onClick={() => onBasePriceChange(String(suggestedPrice))}
+            onClick={() => onBasePriceChange(String(Math.round(suggestedPrice)))}
             className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent transition hover:bg-accent/25"
           >
-            Pakai harga disarankan ({rupiah(suggestedPrice)})
+            Pakai harga disarankan ({rupiah(suggestedPrice)} / unit)
           </button>
         </div>
       );
@@ -85,16 +106,22 @@ export function ProductPricingSection({
       return (
         <div className="space-y-2 border-t pt-2.5">
           <Row l="Harga jual saat ini" v={`${rupiah(basePriceNum)} ${unitLabel}`} />
-          <Row l={`Estimasi laba (${marginNum}%)`} v={rupiah(estimatedProfit)} bold />
-          <Row l="Batas maksimal modal / HPP" v={rupiah(maxHppLimit)} />
+          <Row l={`Estimasi laba (${marginNum}%)`} v={`${rupiah(estimatedProfit)} / unit`} bold />
+          <Row l="Batas maksimal modal / HPP" v={`${rupiah(maxHppLimit)} / unit`} />
+          {productionType === "batch" && (
+            <div className="space-y-1 rounded-lg bg-background/70 p-2.5 text-xs">
+              <p className="font-medium text-muted-foreground">Ringkasan 1 batch ({effectiveBatchSize} unit jual)</p>
+              <Row l="Potensi omzet batch" v={rupiah(basePriceNum * effectiveBatchSize)} />
+              <Row l="Estimasi laba batch" v={rupiah(estimatedProfit * effectiveBatchSize)} />
+            </div>
+          )}
         </div>
       );
     }
 
     return (
       <p className="text-xs text-muted-foreground">
-        Masukkan harga jual atau simulasi modal/HPP untuk melihat perhitungan keuntungan dan harga
-        disarankan.
+        Masukkan harga jual per unit atau simulasi modal/HPP untuk melihat perhitungan keuntungan.
       </p>
     );
   };
@@ -103,10 +130,10 @@ export function ProductPricingSection({
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field
-          label={`Harga jual (${unitLabel})`}
+          label="Harga jual per unit (SKU)"
           hint={
             productionType === "batch"
-              ? "Harga untuk 1 batch produksi."
+              ? `Harga untuk 1 unit yang dibeli customer (1 batch menghasilkan ${effectiveBatchSize} unit).`
               : "Harga untuk 1 pcs / unit produk."
           }
         >
@@ -120,15 +147,15 @@ export function ProductPricingSection({
               placeholder="0"
               value={formatThousands(basePrice)}
               onChange={(e) => onBasePriceChange(e.target.value.replace(/\D/g, ""))}
-              className={`${inputCls} pl-10 pr-24 font-medium tabular-nums`}
+              className={`${inputCls} pl-10 pr-20 font-medium tabular-nums`}
             />
             <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-              / {productionType === "batch" ? "batch" : "unit"}
+              / unit
             </span>
           </div>
         </Field>
 
-        <Field label="Target margin %" hint="Persentase keuntungan dari harga jual (0–99%).">
+        <Field label="Target margin %" hint="Persentase keuntungan dari harga jual per unit (0-99%).">
           <div className="space-y-2">
             <div className="relative">
               <input
@@ -177,8 +204,10 @@ export function ProductPricingSection({
 
         {recipeHpp == null && (
           <Field
-            label={`Simulasi modal / HPP (${unitLabel}, opsional)`}
-            hint="Isi perkiraan modal untuk menghitung harga jual ideal sebelum resep dibuat."
+            label={productionType === "batch" ? "Simulasi modal / HPP 1 batch (opsional)" : "Simulasi modal / HPP per unit (opsional)"}
+            hint={productionType === "batch"
+              ? "Isi perkiraan modal 1 batch resep; sistem akan bagi per unit jual."
+              : "Isi perkiraan modal untuk menghitung harga jual ideal sebelum resep dibuat."}
           >
             <div className="relative">
               <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">

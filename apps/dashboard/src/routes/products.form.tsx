@@ -418,7 +418,13 @@ function ProductForm() {
                   <Chip
                     key={key}
                     active={form.productionType === key}
-                    onClick={() => updateForm("productionType", key)}
+                    onClick={() => {
+                      updateForm("productionType", key);
+                      if (key === "unit") updateForm("batchSize", "1");
+                      if (key === "batch" && (!form.batchSize || Number(form.batchSize) < 1)) {
+                        updateForm("batchSize", "");
+                      }
+                    }}
                   >
                     {productionTypeLabel[key]}
                   </Chip>
@@ -426,17 +432,17 @@ function ProductForm() {
               </div>
             </Field>
 
-            {form.productionType === "batch" && (
+            {form.productionType === "batch" ? (
               <Field
-                label="Ukuran batch"
-                hint="Jumlah unit yang dihasilkan per batch. Digunakan untuk menghitung HPP per unit."
+                label="Hasil Unit per Batch"
+                hint="Berapa unit jual yang dihasilkan dari 1x batch resep. Contoh: 1 loyang dipotong jadi 12 pcs."
               >
                 <div className="relative">
                   <input
                     type="number"
-                    step="any"
+                    step="1"
                     min={1}
-                    placeholder="Mis. 25"
+                    placeholder="Mis. 12"
                     value={form.batchSize}
                     onChange={(e) => updateForm("batchSize", e.target.value)}
                     className={`${inputCls} pr-16 tabular-nums`}
@@ -446,6 +452,10 @@ function ProductForm() {
                   </span>
                 </div>
               </Field>
+            ) : (
+              <div className="rounded-xl border border-dashed bg-secondary/30 px-3.5 py-3 text-xs text-muted-foreground">
+                Produk unit: 1 produksi = 1 unit jual (batch size otomatis 1).
+              </div>
             )}
 
             <Field label="Pemenuhan">
@@ -496,17 +506,27 @@ function ProductForm() {
                   <div className="space-y-1.5 border-t pt-2.5">
                     {activeRecipeSummary?.hpp != null && (
                       <>
-                        <Row l="Baseline HPP (dari resep)" v={rupiah(activeRecipeSummary.hpp)} />
-                        {form.productionType === "batch" && parsedBatchSize > 0 && (
-                          <Row
-                            l={`Estimasi HPP per unit (÷ ${parsedBatchSize})`}
-                            v={rupiah(activeRecipeSummary.hpp / parsedBatchSize)}
-                          />
-                        )}
+                        <Row l="HPP 1 batch resep" v={rupiah(activeRecipeSummary.hpp)} />
+                        {(() => {
+                          const effectiveBatchSize =
+                            form.productionType === "batch" ? Math.max(1, Math.floor(parsedBatchSize || 1)) : 1;
+                          const hppPerUnit = activeRecipeSummary.hpp / effectiveBatchSize;
+                          return (
+                            <>
+                              <Row
+                                l={`HPP per unit jual${form.productionType === "batch" ? ` (÷ ${effectiveBatchSize})` : ""}`}
+                                v={rupiah(hppPerUnit)}
+                              />
+                              {form.productionType === "batch" && basePriceNumber > 0 && (
+                                <Row l={`Potensi omzet 1 batch (${effectiveBatchSize} unit)`} v={rupiah(basePriceNumber * effectiveBatchSize)} />
+                              )}
+                            </>
+                          );
+                        })()}
                       </>
                     )}
                     <Row
-                      l={`Harga jual (${form.productionType === "batch" ? "per batch" : "per unit"})`}
+                      l="Harga jual per unit (SKU)"
                       v={basePriceNumber > 0 ? rupiah(basePriceNumber) : "Belum diatur"}
                       bold
                     />
@@ -564,3 +584,4 @@ function ProductForm() {
     </AppShell>
   );
 }
+

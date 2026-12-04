@@ -345,6 +345,12 @@ export const ProductListQuerySchema = paginationSchema;
 // categoryId BUKAN kolom `product`: service insert `product`, lalu
 // `product_category_map`. basePrice dikelola server pada endpoint generik, tapi
 // tetap ada di CreateProductRequest, jadi dibuat opsional (string decimal).
+// batchSize = jumlah unit jual yang dihasilkan per 1 batch resep (SKU-per-unit model).
+const ProductBatchSizeSchema = z
+  .number()
+  .int("Ukuran batch harus bilangan bulat")
+  .min(1, "Ukuran batch minimal 1");
+
 export const CreateProductSchema = createInsertSchema(product, {
   name: (s) => s.trim().min(1, "Nama produk wajib diisi"),
   basePrice: () => decimalString("Harga dasar"),
@@ -362,12 +368,82 @@ export const CreateProductSchema = createInsertSchema(product, {
     isActive: true, // default true
   })
   .extend({
+    batchSize: ProductBatchSizeSchema.nullable().optional(),
     categoryId: uuidField("Category ID").optional(),
     categoryIds: z.array(uuidField("Category ID")).optional(),
-  });
+  })
+  .superRefine((value, ctx) => {
+    if (value.productionType === "unit") {
+      // unit SKU: batchSize must normalize to 1
+      if (value.batchSize !== undefined && value.batchSize !== null && value.batchSize !== 1) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["batchSize"],
+          message: "Produk unit harus memiliki batchSize = 1",
+        });
+      }
+      return;
+    }
+    if (value.productionType === "batch") {
+      if (value.batchSize === undefined || value.batchSize === null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["batchSize"],
+          message: "Ukuran batch wajib diisi untuk produk batch",
+        });
+      }
+    }
+  })
+  .transform((value) => ({
+    ...value,
+    ...(value.productionType === "unit" ? { batchSize: 1 } : {}),
+  }));
 
 // PATCH /api/products/:id -> partial; category map diganti hanya bila categoryId dikirim.
-export const UpdateProductSchema = CreateProductSchema.partial();
+export const UpdateProductSchema = createInsertSchema(product, {
+  name: (s) => s.trim().min(1, "Nama produk wajib diisi"),
+  basePrice: () => decimalString("Harga dasar"),
+})
+  .pick({
+    name: true,
+    description: true,
+    imageUrl: true,
+    imageUrls: true,
+    productionType: true,
+    batchSize: true,
+    fulfillmentType: true,
+    marketSegment: true,
+    basePrice: true,
+    isActive: true,
+  })
+  .extend({
+    batchSize: ProductBatchSizeSchema.nullable().optional(),
+    categoryId: uuidField("Category ID").optional(),
+    categoryIds: z.array(uuidField("Category ID")).optional(),
+  })
+  .partial()
+  .superRefine((value, ctx) => {
+    if (value.productionType === "unit") {
+      if (value.batchSize !== undefined && value.batchSize !== null && value.batchSize !== 1) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["batchSize"],
+          message: "Produk unit harus memiliki batchSize = 1",
+        });
+      }
+    }
+    if (value.productionType === "batch" && value.batchSize === null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["batchSize"],
+        message: "Ukuran batch wajib diisi untuk produk batch",
+      });
+    }
+  })
+  .transform((value) => ({
+    ...value,
+    ...(value.productionType === "unit" ? { batchSize: 1 } : {}),
+  }));
 
 // PUT /api/products/:id/value-propositions (belum ada route, lihat bagian 10)
 export const SetProductValuePropositionsInputSchema = z.object({

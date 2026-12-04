@@ -283,6 +283,8 @@ async function syncPricingAndProduct(
   const productUpdates: Partial<typeof product.$inferInsert> = { updatedAt: new Date() };
   let hasProductUpdate = false;
   if (params.finalBasePrice !== undefined) {
+    // Kontrak: finalBasePrice adalah harga jual PER UNIT SKU (bukan harga 1 batch mentah).
+    // UI resep mengirim nilai per-unit; jangan kalikan/bagi ulang di sini.
     const priceNum = Math.max(0, toNum(params.finalBasePrice, 0));
     const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
     productUpdates.basePrice = round2(priceNum).toFixed(2);

@@ -33,6 +33,7 @@ export function useCreateRecipe() {
     mutationFn: (body: CreateRecipeDto) => recipesApi.create(body),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: recipeKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: ["products"] });
       queryClient.setQueryData(recipeKeys.detail(data.id), data);
     },
   });
@@ -45,6 +46,7 @@ export function useUpdateRecipe() {
       recipesApi.update(id, body),
     onSuccess: (data, { id }) => {
       queryClient.invalidateQueries({ queryKey: recipeKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: ["products"] });
       queryClient.setQueryData(recipeKeys.detail(id), data);
     },
   });

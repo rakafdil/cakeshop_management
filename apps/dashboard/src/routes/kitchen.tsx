@@ -18,6 +18,7 @@ import { mutate, useDb } from "@/lib/db/store";
 import { useIngredients, useUoms } from "@/hooks/use-ingredients";
 import { useTools } from "@/hooks/use-tools";
 import { useProducts } from "@/hooks/use-products";
+import { useRecipes } from "@/hooks/use-recipes";
 
 type Tab = "produksi" | "resep" | "inventori" | "produk";
 const TABS: Record<Tab, string> = {
@@ -84,6 +85,8 @@ function Kitchen() {
     pageSize: 20,
     ...(debouncedQ ? { q: debouncedQ } : {}),
   });
+  const recipesQuery = useRecipes({ page: 1, pageSize: 50 });
+  const apiRecipes = recipesQuery.data?.data ?? [];
   const productName = (id: string) => products.find((p) => p.id === id)?.name ?? "-";
   const uom = (id: string) => db.uom.find((u) => u.id === id)?.symbol ?? "";
   const match = (s: string) => s.toLowerCase().includes(debouncedQ.toLowerCase());
@@ -224,41 +227,60 @@ function Kitchen() {
 
             {tab === "resep" && (
               <div className="mt-4 space-y-2.5">
-                {db.recipe
-                  .filter(
-                    (r) =>
-                      (filter === "all" || (filter === "draf" ? !r.isComplete : r.isComplete)) &&
-                      match(productName(r.productId)),
-                  )
-                  .map((r) => {
-                    const cost = isAdmin ? recipeCost(db, r.id) : null;
-                    return (
-                      <Link key={r.id} to="/recipes/$id" params={{ id: r.id }} className="block">
-                        <Card className="flex items-center gap-3">
-                          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-secondary font-display text-lg font-semibold text-accent">
-                            {productName(r.productId).charAt(0)}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate font-semibold">
-                              {productName(r.productId)}{" "}
-                              <span className="text-xs font-normal text-muted-foreground">
-                                v{r.version}
-                              </span>
-                            </p>
-                            <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                              <Clock className="h-3 w-3" />
-                              {r.estimatedLaborMinutes} mnt · Level {r.difficultyLevel}/5
-                              {cost && ` · HPP ${rupiah(cost.hpp)}`}
-                            </p>
-                          </div>
-                          {!r.isComplete && (
-                            <Badge tone="bg-warning/25 text-foreground">Draf</Badge>
-                          )}
-                          <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                        </Card>
-                      </Link>
-                    );
-                  })}
+                {recipesQuery.isLoading ? (
+                  Array.from({ length: 4 }).map((_, i) => (
+                    <Card key={i} className="flex animate-pulse items-center gap-3">
+                      <div className="h-12 w-12 rounded-xl bg-muted" />
+                      <div className="flex-1 space-y-2">
+                        <div className="h-4 w-2/3 rounded bg-muted" />
+                        <div className="h-3 w-1/2 rounded bg-muted" />
+                      </div>
+                    </Card>
+                  ))
+                ) : apiRecipes
+                    .filter(
+                      (r) =>
+                        (filter === "all" || (filter === "draf" ? !r.isComplete : r.isComplete)) &&
+                        match(productName(r.productId)),
+                    ).length === 0 ? (
+                  <Empty>Tidak ada resep ditemukan.</Empty>
+                ) : (
+                  apiRecipes
+                    .filter(
+                      (r) =>
+                        (filter === "all" || (filter === "draf" ? !r.isComplete : r.isComplete)) &&
+                        match(productName(r.productId)),
+                    )
+                    .map((r) => {
+                      const hpp = r.baselineCost ? Number(r.baselineCost) : null;
+                      return (
+                        <Link key={r.id} to="/recipes/$id" params={{ id: r.id }} className="block">
+                          <Card className="flex items-center gap-3">
+                            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-secondary font-display text-lg font-semibold text-accent">
+                              {productName(r.productId).charAt(0)}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate font-semibold">
+                                {productName(r.productId)}{" "}
+                                <span className="text-xs font-normal text-muted-foreground">
+                                  v{r.version}
+                                </span>
+                              </p>
+                              <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                                <Clock className="h-3 w-3" />
+                                {Number(r.estimatedLaborMinutes)} mnt · Level {r.difficultyLevel}/5
+                                {isAdmin && hpp != null && hpp > 0 && ` · HPP ${rupiah(hpp)}`}
+                              </p>
+                            </div>
+                            {!r.isComplete && (
+                              <Badge tone="bg-warning/25 text-foreground">Draf</Badge>
+                            )}
+                            <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                          </Card>
+                        </Link>
+                      );
+                    })
+                )}
               </div>
             )}
 

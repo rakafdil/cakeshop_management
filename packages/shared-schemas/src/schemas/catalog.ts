@@ -245,6 +245,17 @@ export const CreateRecipeSchema = createInsertSchema(recipe, {
       .string()
       .regex(/^\d+(\.\d+)?$/, "Risk buffer harus berupa angka desimal")
       .optional(),
+    // Decimal 0..1. If provided, upserts pricing_rule and inserts product_price.
+    targetMarginPercentage: z
+      .string()
+      .regex(/^\d+(\.\d+)?$/, "Target margin harus berupa angka desimal")
+      .optional(),
+    // Final selling price set by admin; updates product.basePrice.
+    finalBasePrice: z
+      .string()
+      .regex(/^\d+(\.\d+)?$/, "Harga jual harus berupa angka desimal")
+      .optional(),
+    activateProduct: z.boolean().optional(),
     ingredients: z.array(CreateRecipeIngredientInputSchema).optional(),
     tools: z.array(CreateRecipeToolInputSchema).optional(),
     images: z.array(CreateRecipeImageInputSchema).optional(),

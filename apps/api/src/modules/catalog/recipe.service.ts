@@ -3,7 +3,10 @@ import { db } from '@bakery/database';
 import {
   ingredient,
   laborRate,
+  pricingRule,
+  product,
   productCost,
+  productPrice,
   recipe,
   recipeImage,
   recipeIngredient,
@@ -32,7 +35,7 @@ function toNum(v: unknown, fallback = 0): number {
 
 function clamp01(n: number): number {
   if (!Number.isFinite(n)) return 0;
-  return Math.min(1, Math.max(0, n));
+  return Math.min(0.9999, Math.max(0, n));
 }
 
 async function convertQty(
@@ -233,6 +236,66 @@ async function upsertProductCost(tx: DbClient, productId: string, calc: Awaited<
   });
 }
 
+async function syncPricingAndProduct(
+  tx: DbClient,
+  params: {
+    productId: string;
+    hpp: string;
+    targetMarginPercentage?: string | undefined;
+    finalBasePrice?: string | undefined;
+    activateProduct?: boolean | undefined;
+  },
+) {
+  const hppNum = toNum(params.hpp, 0);
+  const marginProvided = params.targetMarginPercentage !== undefined;
+  const marginNum = marginProvided ? clamp01(toNum(params.targetMarginPercentage, 0)) : undefined;
+  // pricing_rule.productId is nullable unique (per-product) in schema
+  if (marginNum !== undefined) {
+    const marginStr = marginNum.toFixed(4);
+    const [existingRule] = await tx
+      .select({ id: pricingRule.id })
+      .from(pricingRule)
+      .where(eq(pricingRule.productId, params.productId))
+      .limit(1);
+    if (existingRule) {
+      await tx
+        .update(pricingRule)
+        .set({ targetMarginPercentage: marginStr, updatedAt: new Date() })
+        .where(eq(pricingRule.id, existingRule.id));
+    } else {
+      await tx.insert(pricingRule).values({
+        productId: params.productId,
+        targetMarginPercentage: marginStr,
+      });
+    }
+
+    const recommended = marginNum > 0 && marginNum < 1 ? hppNum / (1 - marginNum) : hppNum;
+    const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    await tx.insert(productPrice).values({
+      productId: params.productId,
+      hpp: round2(hppNum).toFixed(2),
+      targetMargin: marginStr,
+      recommendedPrice: round2(recommended).toFixed(2),
+    });
+  }
+
+  const productUpdates: Partial<typeof product.$inferInsert> = { updatedAt: new Date() };
+  let hasProductUpdate = false;
+  if (params.finalBasePrice !== undefined) {
+    const priceNum = Math.max(0, toNum(params.finalBasePrice, 0));
+    const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    productUpdates.basePrice = round2(priceNum).toFixed(2);
+    hasProductUpdate = true;
+  }
+  if (params.activateProduct !== undefined) {
+    productUpdates.isActive = params.activateProduct;
+    hasProductUpdate = true;
+  }
+  if (hasProductUpdate) {
+    await tx.update(product).set(productUpdates).where(eq(product.id, params.productId));
+  }
+}
+
 export async function createRecipe(input: CreateRecipeDto) {
   const created = await db.transaction(async (tx) => {
     const riskBufferPercentage = clamp01(toNum(input.riskBufferPercentage ?? '0.1', 0.1));
@@ -301,6 +364,13 @@ export async function createRecipe(input: CreateRecipeDto) {
     });
     await upsertProductCost(tx, row.productId, calc);
     await tx.update(recipe).set({ baselineCost: calc.hpp, baselineCostUpdatedAt: new Date() }).where(eq(recipe.id, row.id));
+    await syncPricingAndProduct(tx, {
+      productId: row.productId,
+      hpp: calc.hpp,
+      targetMarginPercentage: input.targetMarginPercentage,
+      finalBasePrice: input.finalBasePrice,
+      activateProduct: input.activateProduct,
+    });
 
     return row;
   });
@@ -382,6 +452,13 @@ export async function updateRecipe(id: string, input: UpdateRecipeDto) {
     });
     await upsertProductCost(tx, nextRow.productId, calc);
     await tx.update(recipe).set({ baselineCost: calc.hpp, baselineCostUpdatedAt: new Date() }).where(eq(recipe.id, id));
+    await syncPricingAndProduct(tx, {
+      productId: nextRow.productId,
+      hpp: calc.hpp,
+      targetMarginPercentage: input.targetMarginPercentage,
+      finalBasePrice: input.finalBasePrice,
+      activateProduct: input.activateProduct,
+    });
   });
 
   return getRecipeDetail(id);

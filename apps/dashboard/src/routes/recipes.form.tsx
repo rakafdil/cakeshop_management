@@ -350,6 +350,7 @@ function RecipeForm() {
       return;
     }
 
+    const targetMarginPct = Math.min(0.99, Math.max(0, (Number(targetMargin) || 0) / 100));
     const payload = {
       productId,
       version,
@@ -357,6 +358,9 @@ function RecipeForm() {
       difficultyLevel: difficulty,
       estimatedLaborMinutes: String(Number(minutes) || 0),
       riskBufferPercentage: riskBufferDecimal.toFixed(4),
+      targetMarginPercentage: targetMarginPct.toFixed(4),
+      finalBasePrice: String(Math.max(0, Number(finalPrice) || 0)),
+      activateProduct,
       isComplete: complete && completable,
       ingredients: validIngs.map((l) => ({
         ingredientId: l.ingredientId,

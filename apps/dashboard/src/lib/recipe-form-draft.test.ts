@@ -77,6 +77,43 @@ describe("recipe-form-draft", () => {
     expect(readRecipeFormDraft(storage, null)).toBeNull();
   });
 
+  it("restores draft with scan/autofill unresolved fields (backward-compatible)", () => {
+    const storage = createMemoryStorage({
+      [RECIPE_FORM_DRAFT_KEY]: JSON.stringify({
+        ...baseDraft,
+        ings: [
+          {
+            key: "l-ai",
+            ingredientId: "",
+            ingredientName: "Tepung Terigu",
+            quantity: "200",
+            uomId: "",
+            uomSymbol: "gr",
+            notes: "",
+            isNew: true,
+            standardReferencePrice: "12000",
+          },
+        ],
+        tools: [
+          {
+            key: "t-ai",
+            toolId: "",
+            toolName: "Mixer",
+            quantity: 1,
+            isNew: true,
+            purchaseCost: "500000",
+            usefulLife: 100,
+          },
+        ],
+      }),
+    });
+    const draft = readRecipeFormDraft(storage, null);
+    expect(draft?.ings?.[0]?.ingredientName).toBe("Tepung Terigu");
+    expect(draft?.ings?.[0]?.isNew).toBe(true);
+    expect(draft?.tools?.[0]?.toolName).toBe("Mixer");
+    expect(draft?.tools?.[0]?.purchaseCost).toBe("500000");
+  });
+
   it("mergeAddedIngredient adds new and dedupes existing", () => {
     const make = (ingredientId: string) => ({ key: "k", ingredientId, quantity: "", uomId: "", notes: "" });
     const added = mergeAddedIngredient(baseDraft.ings, "i2", make);

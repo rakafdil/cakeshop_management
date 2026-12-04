@@ -1,5 +1,27 @@
 export const RECIPE_FORM_DRAFT_KEY = "recipe-form-draft";
 
+export type RecipeFormDraftIng = {
+  key: string;
+  ingredientId: string;
+  ingredientName?: string;
+  quantity: string;
+  uomId: string;
+  uomSymbol?: string;
+  notes: string;
+  isNew?: boolean;
+  standardReferencePrice?: string;
+};
+
+export type RecipeFormDraftTool = {
+  key: string;
+  toolId: string;
+  toolName?: string;
+  quantity: number;
+  isNew?: boolean;
+  purchaseCost?: string;
+  usefulLife?: number;
+};
+
 export type RecipeFormDraft = {
   id: string | null;
   productId?: string;
@@ -8,8 +30,8 @@ export type RecipeFormDraft = {
   minutes?: string;
   riskBufferPercentage?: string;
   steps?: string[];
-  ings?: Array<{ key: string; ingredientId: string; quantity: string; uomId: string; notes: string }>;
-  tools?: Array<{ key: string; toolId: string; quantity: number }>;
+  ings?: RecipeFormDraftIng[];
+  tools?: RecipeFormDraftTool[];
   complete?: boolean;
   targetMargin?: string;
   finalPrice?: string;

@@ -11,7 +11,12 @@ import { uid } from "@/lib/db/logic";
 export type ToolLine = {
   key: string;
   toolId: string;
+  toolName?: string;
   quantity: number;
+  isNew?: boolean;
+  aiConfidence?: "high" | "medium" | "low";
+  purchaseCost?: string;
+  usefulLife?: number;
 };
 
 interface RecipeToolsSectionProps {
@@ -107,33 +112,72 @@ export function RecipeToolsSection({ tools, onChange, returnTo, onResolvedTools 
       <div className="-mt-2 space-y-2">
         {tools.length === 0 && <p className="text-sm text-muted-foreground">Belum ada alat.</p>}
         {tools.map((t) => (
-          <div key={t.key} className="flex gap-2">
-            <div className="flex-[3]">
-              <SearchableSelect
-                value={t.toolId}
-                onChange={(nextToolId) => updateLine(t.key, { toolId: nextToolId })}
-                options={toolOptions}
-                placeholder="Cari alat..."
-                emptyText="Alat tidak ditemukan"
-                onSearch={setToolQ}
-                isSearching={toolsQuery.isLoading}
-                disableClientFilter
+          <div key={t.key} className="space-y-2 rounded-lg border border-border/60 p-2">
+            <div className="flex gap-2">
+              <div className="flex-[3] space-y-1">
+                {t.isNew || (!t.toolId && t.toolName) ? (
+                  <>
+                    <input
+                      value={t.toolName ?? ""}
+                      onChange={(e) => updateLine(t.key, { toolName: e.target.value } as any)}
+                      placeholder="Nama alat baru"
+                      className={inputCls}
+                    />
+                    <div className="flex flex-wrap items-center gap-1 text-[11px] text-amber-700">
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium">Baru dari scan/AI</span>
+                      {t.aiConfidence && <span>confidence: {t.aiConfidence}</span>}
+                    </div>
+                  </>
+                ) : (
+                  <SearchableSelect
+                    value={t.toolId}
+                    onChange={(nextToolId) => updateLine(t.key, { toolId: nextToolId })}
+                    options={toolOptions}
+                    placeholder="Cari alat..."
+                    emptyText="Alat tidak ditemukan"
+                    onSearch={setToolQ}
+                    isSearching={toolsQuery.isLoading}
+                    disableClientFilter
+                  />
+                )}
+              </div>
+              <input
+                type="number"
+                min={1}
+                value={t.quantity}
+                onChange={(e) => updateLine(t.key, { quantity: Number(e.target.value) })}
+                className={`${inputCls} w-20 text-center`}
               />
+              <button
+                type="button"
+                onClick={() => onChange(tools.filter((x) => x.key !== t.key))}
+                className="px-1"
+              >
+                <Trash2 className="h-4 w-4 text-muted-foreground" />
+              </button>
             </div>
-            <input
-              type="number"
-              min={1}
-              value={t.quantity}
-              onChange={(e) => updateLine(t.key, { quantity: Number(e.target.value) })}
-              className={`${inputCls} flex-1 text-center`}
-            />
-            <button
-              type="button"
-              onClick={() => onChange(tools.filter((x) => x.key !== t.key))}
-              className="px-1"
-            >
-              <Trash2 className="h-4 w-4 text-muted-foreground" />
-            </button>
+            {t.isNew && (
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  placeholder="Harga beli (AI, bisa diedit)"
+                  value={t.purchaseCost ?? ""}
+                  onChange={(e) => updateLine(t.key, { purchaseCost: e.target.value } as any)}
+                  className={inputCls}
+                />
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  placeholder="Masa pakai (x pakai)"
+                  value={t.usefulLife ?? ""}
+                  onChange={(e) => updateLine(t.key, { usefulLife: Math.max(1, Number(e.target.value) || 1) } as any)}
+                  className={inputCls}
+                />
+              </div>
+            )}
           </div>
         ))}
       </div>

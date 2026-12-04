@@ -7,3 +7,9 @@ export function useEstimatePrice() {
     mutationFn: (body: EstimatePriceInput) => aiApi.estimatePrice(body),
   });
 }
+
+export function useScanRecipe() {
+  return useMutation({
+    mutationFn: (file: File) => aiApi.scanRecipe(file),
+  });
+}

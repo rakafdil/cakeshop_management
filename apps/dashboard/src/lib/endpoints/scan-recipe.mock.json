@@ -1,0 +1,251 @@
+{
+  "data": {
+    "title": "Marble Butter Cake",
+    "steps": [
+      "Panaskan Oven De Vinci Signora. Gunakan api atas dan bawah dengan suhu 200 - 250°C selama sekitar 15 - 20 menit.",
+      "Siapkan Mixer La Forte dan Hand Mixer Signora. Gunakan pengaduk whisk.",
+      "Bahan A: Kocok butter + gula halus hingga membentuk seperti cream menggunakan Mixer La Forte. Tambahkan susu kental manis + rhum + essence vanilla. Kocok kembali hingga mengembang. Masukkan kuning telur satu per satu, kocok kembali hingga tercampur rata. Matikan.",
+      "Tambahkan terigu + susu bubuk, aduk rata menggunakan Spatula Monna Bakeware. Sisihkan.",
+      "Bahan B: Kocok semua bahan menggunakan Hand Mixer hingga menjadi adonan yang mendekati stiff peak.",
+      "Tuang adonan B ke dalam adonan A tadi secara bertahap. Aduk rata.",
+      "Ambil adonan sebanyak 400 gr, lalu tambahkan bahan adonan coklat, aduk rata.",
+      "Siapkan Classic Pan Signora, olesi dengan margarine.",
+      "Tuang adonan kuning dan coklat bergantian ke dalam Loyang. Kemudian ambil sumpit, putar melingkar searah jarum jam untuk membentuk motif marble.",
+      "Panggang adonan. Gunakan api atas dengan suhu 130° - 140°C dan api bawah dengan suhu 160° - 170°C selama 45 - 55 menit.",
+      "Keluarkan cake dari Loyang dan biarkan dingin.",
+      "Potong-potong cake menggunakan Bread Knife Monna Bakeware.",
+      "Marble Butter Cake ini siap disajikan."
+    ],
+    "ingredients": [
+      {
+        "name": "butter mix margarine",
+        "quantity": "350",
+        "uomSymbol": "Gram",
+        "notes": "Bahan A",
+        "match": { "status": "new", "name": "butter mix margarine", "normalizedName": "butter mix margarine" },
+        "priceEstimate": {
+          "type": "ingredient",
+          "name": "butter mix margarine",
+          "suggestedPriceTotal": "96500",
+          "suggestedPriceQty": "1000",
+          "suggestedUomSymbol": "Gram",
+          "currency": "IDR",
+          "confidence": "medium",
+          "sources": [{ "title": "Tokopedia - Margarine 1kg", "url": "https://www.tokopedia.com/find/margarine-1kg" }],
+          "note": "Harga berdasarkan pencarian Tokopedia, dapat berubah sesuai penjual dan promosi.",
+          "searchProvider": "tavily"
+        },
+        "confidence": "medium"
+      },
+      {
+        "name": "gula halus",
+        "quantity": "180",
+        "uomSymbol": "Gram",
+        "notes": "Bahan A",
+        "match": { "status": "new", "name": "gula halus", "normalizedName": "gula halus" },
+        "priceEstimate": {
+          "type": "ingredient",
+          "name": "gula halus",
+          "suggestedPriceTotal": "17500",
+          "suggestedPriceQty": "1000",
+          "suggestedUomSymbol": "Gram",
+          "currency": "IDR",
+          "confidence": "high",
+          "sources": [{ "title": "Harga Indomaret Gula Pasir Kuning 1000 gr", "url": "https://www.hemat.id/harga/indomaret.gula-pasir.00017875-kuning-1000-gr" }],
+          "note": "Harga per 1000 gr di Indomaret.",
+          "searchProvider": "tavily"
+        },
+        "confidence": "high"
+      },
+      {
+        "name": "susu kental manis",
+        "quantity": "2",
+        "uomSymbol": "Sendok Makan",
+        "notes": "Bahan A",
+        "match": { "status": "new", "name": "susu kental manis", "normalizedName": "susu kental manis" },
+        "priceEstimate": {
+          "type": "ingredient",
+          "name": "susu kental manis",
+          "suggestedPriceTotal": "14000",
+          "suggestedPriceQty": "370",
+          "suggestedUomSymbol": "Gram",
+          "currency": "IDR",
+          "confidence": "medium",
+          "sources": [],
+          "note": "Estimasi mock untuk testing.",
+          "searchProvider": "tavily"
+        },
+        "confidence": "medium"
+      },
+      {
+        "name": "rhum",
+        "quantity": "1",
+        "uomSymbol": "Sendok Makan",
+        "notes": "Bahan A",
+        "match": { "status": "new", "name": "rhum", "normalizedName": "rhum" },
+        "priceEstimate": { "type": "ingredient", "name": "rhum", "suggestedPriceTotal": "45000", "suggestedPriceQty": "60", "suggestedUomSymbol": "Mililiter", "currency": "IDR", "confidence": "low", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "low"
+      },
+      {
+        "name": "essence vanilla",
+        "quantity": "1",
+        "uomSymbol": "Sendok Teh",
+        "notes": "Bahan A",
+        "match": { "status": "new", "name": "essence vanilla", "normalizedName": "essence vanilla" },
+        "priceEstimate": { "type": "ingredient", "name": "essence vanilla", "suggestedPriceTotal": "15000", "suggestedPriceQty": "60", "suggestedUomSymbol": "Mililiter", "currency": "IDR", "confidence": "low", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "low"
+      },
+      {
+        "name": "kuning telur",
+        "quantity": "10",
+        "uomSymbol": "Butir",
+        "notes": "Bahan A",
+        "match": { "status": "new", "name": "kuning telur", "normalizedName": "kuning telur" },
+        "priceEstimate": { "type": "ingredient", "name": "kuning telur", "suggestedPriceTotal": "2500", "suggestedPriceQty": "1", "suggestedUomSymbol": "Butir", "currency": "IDR", "confidence": "medium", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "medium"
+      },
+      {
+        "name": "terigu protein rendah",
+        "quantity": "250",
+        "uomSymbol": "Gram",
+        "notes": "Bahan A",
+        "match": { "status": "new", "name": "terigu protein rendah", "normalizedName": "terigu protein rendah" },
+        "priceEstimate": { "type": "ingredient", "name": "terigu protein rendah", "suggestedPriceTotal": "14000", "suggestedPriceQty": "1000", "suggestedUomSymbol": "Gram", "currency": "IDR", "confidence": "medium", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "medium"
+      },
+      {
+        "name": "susu bubuk",
+        "quantity": "30",
+        "uomSymbol": "Gram",
+        "notes": "Bahan A",
+        "match": { "status": "new", "name": "susu bubuk", "normalizedName": "susu bubuk" },
+        "priceEstimate": { "type": "ingredient", "name": "susu bubuk", "suggestedPriceTotal": "55000", "suggestedPriceQty": "400", "suggestedUomSymbol": "Gram", "currency": "IDR", "confidence": "medium", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "medium"
+      },
+      {
+        "name": "putih telur",
+        "quantity": "5",
+        "uomSymbol": "Butir",
+        "notes": "Bahan B",
+        "match": { "status": "new", "name": "putih telur", "normalizedName": "putih telur" },
+        "priceEstimate": { "type": "ingredient", "name": "putih telur", "suggestedPriceTotal": "2000", "suggestedPriceQty": "1", "suggestedUomSymbol": "Butir", "currency": "IDR", "confidence": "medium", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "medium"
+      },
+      {
+        "name": "garam",
+        "quantity": "0.5",
+        "uomSymbol": "Sendok Teh",
+        "notes": "Bahan B",
+        "match": { "status": "new", "name": "garam", "normalizedName": "garam" },
+        "priceEstimate": { "type": "ingredient", "name": "garam", "suggestedPriceTotal": "6000", "suggestedPriceQty": "500", "suggestedUomSymbol": "Gram", "currency": "IDR", "confidence": "medium", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "medium"
+      },
+      {
+        "name": "gula pasir",
+        "quantity": "60",
+        "uomSymbol": "Gram",
+        "notes": "Bahan B",
+        "match": { "status": "existing", "id": "30000000-0000-4000-8000-000000000002", "name": "Gula Pasir", "normalizedName": "gula pasir" }
+      },
+      {
+        "name": "air jeruk nipis",
+        "quantity": "1",
+        "uomSymbol": "Sendok Makan",
+        "notes": "Bahan B",
+        "match": { "status": "new", "name": "air jeruk nipis", "normalizedName": "air jeruk nipis" },
+        "priceEstimate": { "type": "ingredient", "name": "air jeruk nipis", "suggestedPriceTotal": "5000", "suggestedPriceQty": "100", "suggestedUomSymbol": "Mililiter", "currency": "IDR", "confidence": "low", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "low"
+      },
+      {
+        "name": "coklat bubuk",
+        "quantity": "10",
+        "uomSymbol": "Gram",
+        "notes": "Adonan Coklat",
+        "match": { "status": "new", "name": "coklat bubuk", "normalizedName": "coklat bubuk" },
+        "priceEstimate": { "type": "ingredient", "name": "coklat bubuk", "suggestedPriceTotal": "35000", "suggestedPriceQty": "180", "suggestedUomSymbol": "Gram", "currency": "IDR", "confidence": "medium", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "medium"
+      },
+      {
+        "name": "pasta coklat",
+        "quantity": "1",
+        "uomSymbol": "Sendok Teh",
+        "notes": "Adonan Coklat",
+        "match": { "status": "new", "name": "pasta coklat", "normalizedName": "pasta coklat" },
+        "priceEstimate": { "type": "ingredient", "name": "pasta coklat", "suggestedPriceTotal": "18000", "suggestedPriceQty": "60", "suggestedUomSymbol": "Mililiter", "currency": "IDR", "confidence": "low", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "low"
+      },
+      {
+        "name": "margarine",
+        "quantity": "5",
+        "uomSymbol": "Gram",
+        "notes": "Untuk olesan loyang (langkah 8)",
+        "match": { "status": "new", "name": "margarine", "normalizedName": "margarine" },
+        "priceEstimate": { "type": "ingredient", "name": "margarine", "suggestedPriceTotal": "25000", "suggestedPriceQty": "200", "suggestedUomSymbol": "Gram", "currency": "IDR", "confidence": "low", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "low"
+      }
+    ],
+    "tools": [
+      {
+        "name": "Oven De Vinci Signora",
+        "quantity": 1,
+        "match": { "status": "new", "name": "Oven De Vinci Signora", "normalizedName": "oven de vinci signora" },
+        "priceEstimate": { "type": "tool", "name": "Oven De Vinci Signora", "suggestedPurchaseCost": "2500000", "suggestedUsefulLife": 60, "currency": "IDR", "confidence": "low", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "low"
+      },
+      {
+        "name": "Mixer La Forte",
+        "quantity": 1,
+        "match": { "status": "new", "name": "Mixer La Forte", "normalizedName": "mixer la forte" },
+        "priceEstimate": { "type": "tool", "name": "Mixer La Forte", "suggestedPurchaseCost": "1200000", "suggestedUsefulLife": 36, "currency": "IDR", "confidence": "low", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "low"
+      },
+      {
+        "name": "Hand Mixer Signora",
+        "quantity": 1,
+        "match": { "status": "new", "name": "Hand Mixer Signora", "normalizedName": "hand mixer signora" },
+        "priceEstimate": { "type": "tool", "name": "Hand Mixer Signora", "suggestedPurchaseCost": "350000", "suggestedUsefulLife": 24, "currency": "IDR", "confidence": "low", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "low"
+      },
+      {
+        "name": "Whisk",
+        "quantity": 1,
+        "match": { "status": "new", "name": "Whisk", "normalizedName": "whisk" },
+        "priceEstimate": { "type": "tool", "name": "Whisk", "suggestedPurchaseCost": "45000", "suggestedUsefulLife": 24, "currency": "IDR", "confidence": "medium", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "medium"
+      },
+      {
+        "name": "Spatula Monna Bakeware",
+        "quantity": 1,
+        "match": { "status": "new", "name": "Spatula Monna Bakeware", "normalizedName": "spatula monna bakeware" },
+        "priceEstimate": { "type": "tool", "name": "Spatula Monna Bakeware", "suggestedPurchaseCost": "35000", "suggestedUsefulLife": 24, "currency": "IDR", "confidence": "medium", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "medium"
+      },
+      {
+        "name": "Classic Pan Signora",
+        "quantity": 1,
+        "match": { "status": "new", "name": "Classic Pan Signora", "normalizedName": "classic pan signora" },
+        "priceEstimate": { "type": "tool", "name": "Classic Pan Signora", "suggestedPurchaseCost": "120000", "suggestedUsefulLife": 36, "currency": "IDR", "confidence": "low", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "low"
+      },
+      {
+        "name": "Sumpit",
+        "quantity": 1,
+        "match": { "status": "new", "name": "Sumpit", "normalizedName": "sumpit" },
+        "priceEstimate": { "type": "tool", "name": "Sumpit", "suggestedPurchaseCost": "5000", "suggestedUsefulLife": 12, "currency": "IDR", "confidence": "medium", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "medium"
+      },
+      {
+        "name": "Bread Knife Monna Bakeware",
+        "quantity": 1,
+        "match": { "status": "new", "name": "Bread Knife Monna Bakeware", "normalizedName": "bread knife monna bakeware" },
+        "priceEstimate": { "type": "tool", "name": "Bread Knife Monna Bakeware", "suggestedPurchaseCost": "85000", "suggestedUsefulLife": 36, "currency": "IDR", "confidence": "medium", "sources": [], "note": "Estimasi mock untuk testing.", "searchProvider": "tavily" },
+        "confidence": "medium"
+      }
+    ],
+    "warnings": [
+      "Estimasi waktu pengerjaan (estimatedLaborMinutes) tidak tertulis di resep.",
+      "Takaran margarin untuk olesan loyang pada langkah 8 tidak disebutkan."
+    ],
+    "model": "mock-gemini"
+  }
+}

@@ -1,7 +1,8 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Camera, Loader2, ScanLine } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AppShell, Button, meta } from "@/components/app-shell";
+import { AppShell, Button, Card, SectionTitle, meta } from "@/components/app-shell";
 import { RecipeBasicInfoSection } from "@/components/recipe/RecipeBasicInfoSection";
 import {
   type IngLine,
@@ -14,7 +15,9 @@ import { useIngredients, useUomConversions, useUoms } from "@/hooks/use-ingredie
 import { useProduct, useProducts } from "@/hooks/use-products";
 import { useCreateRecipe, useDeleteRecipe, useRecipe, useUpdateRecipe } from "@/hooks/use-recipes";
 import { useTools } from "@/hooks/use-tools";
+import { useScanRecipe } from "@/hooks/use-ai";
 import { http } from "@/lib/api";
+import { compressImageFile } from "@/lib/image/compress-image";
 import { calculateClientHpp, type HppConversion, type HppIngredient, type HppTool } from "@/lib/recipe-hpp";
 import {
   clearRecipeFormDraft,
@@ -69,7 +72,7 @@ function RecipeForm() {
   // Data for client-side HPP preview
   const ingredientsQuery = useIngredients({ pageSize: 100 });
   const toolsQuery = useTools({ pageSize: 100 });
-  useUoms({ pageSize: 100 }); // warm cache for sections
+  const uomsQuery = useUoms({ pageSize: 100 });
   const uomConversionsQuery = useUomConversions({ pageSize: 200 });
   const laborRatesQuery = useQuery({
     queryKey: ["labor-rates", "latest"],
@@ -109,6 +112,8 @@ function RecipeForm() {
   const [initialized, setInitialized] = useState(!id);
   const [resolvedIngredients, setResolvedIngredients] = useState<Record<string, any>>({});
   const [resolvedTools, setResolvedTools] = useState<Record<string, any>>({});
+  const [scanWarnings, setScanWarnings] = useState<string[]>([]);
+  const scanRecipe = useScanRecipe();
 
   const hydratedRef = useRef(false);
   const justHydratedRef = useRef(false);
@@ -147,6 +152,67 @@ function RecipeForm() {
       setTools((prev) =>
         mergeAddedTool(prev, toolId, (tid) => ({ key: uid("t"), toolId: tid, quantity: 1 })),
       );
+    }
+  };
+
+  const applyScanResult = (scan: any) => {
+    setScanWarnings(Array.isArray(scan?.warnings) ? scan.warnings : []);
+    if (scan?.estimatedLaborMinutes) setMinutes(String(scan.estimatedLaborMinutes));
+    if (Array.isArray(scan?.steps) && scan.steps.length > 0) {
+      setSteps(scan.steps.map((s: string) => String(s)));
+    }
+    const allUoms = uomsQuery.data?.data ?? [];
+    const findUomIdBySymbol = (sym?: string) => {
+      if (!sym) return "";
+      const n = sym.trim().toLowerCase();
+      return allUoms.find((u: any) => String(u.symbol).toLowerCase() === n || String(u.name).toLowerCase() === n)?.id ?? "";
+    };
+    if (Array.isArray(scan?.ingredients) && scan.ingredients.length > 0) {
+      const mapped: IngLine[] = scan.ingredients.map((i: any) => {
+        const uomSymbol = i?.uomSymbol ? String(i.uomSymbol) : i?.priceEstimate?.suggestedUomSymbol;
+        const scannedUomId = typeof i?.uomId === "string" && allUoms.some((u: any) => u.id === i.uomId) ? String(i.uomId) : "";
+        const uomId = scannedUomId || findUomIdBySymbol(uomSymbol);
+        const matchedUom = allUoms.find((u: any) => u.id === uomId);
+        return {
+          key: uid("l"),
+          ingredientId: i?.match?.status === "existing" ? String(i.match.id ?? "") : "",
+          ingredientName: String(i?.name ?? ""),
+          quantity: i?.quantity != null ? String(i.quantity) : "",
+          uomId,
+          uomSymbol: matchedUom?.symbol ? String(matchedUom.symbol) : uomSymbol ? String(uomSymbol) : undefined,
+          notes: i?.notes ? String(i.notes) : "",
+          isNew: i?.match?.status !== "existing",
+          aiConfidence: i?.confidence ?? i?.priceEstimate?.confidence,
+          standardReferencePrice:
+            i?.priceEstimate?.type === "ingredient" ? String(i.priceEstimate.suggestedPriceTotal ?? "") : undefined,
+        };
+      });
+      setIngs(mapped);
+    }
+    if (Array.isArray(scan?.tools) && scan.tools.length > 0) {
+      const mapped: ToolLine[] = scan.tools.map((t: any) => ({
+        key: uid("t"),
+        toolId: t?.match?.status === "existing" ? String(t.match.id ?? "") : "",
+        toolName: String(t?.name ?? ""),
+        quantity: Number(t?.quantity ?? 1) || 1,
+        isNew: t?.match?.status !== "existing",
+        aiConfidence: t?.confidence ?? t?.priceEstimate?.confidence,
+        purchaseCost: t?.priceEstimate?.type === "tool" ? String(t.priceEstimate.suggestedPurchaseCost ?? "") : undefined,
+        usefulLife: t?.priceEstimate?.type === "tool" ? Number(t.priceEstimate.suggestedUsefulLife ?? 1) || 1 : undefined,
+      }));
+      setTools(mapped);
+    }
+  };
+
+  const onScanFile = async (file: File | null) => {
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file);
+      const result = await scanRecipe.mutateAsync(compressed);
+      applyScanResult(result);
+      toast.success("Resep berhasil dibaca. Cek dan edit sebelum simpan.");
+    } catch (e) {
+      toast.error((e as Error).message || "Gagal scan resep");
     }
   };
 
@@ -305,7 +371,9 @@ function RecipeForm() {
     setActivateProduct(nextProduct?.isActive ?? false);
   };
 
-  const validIngs = ings.filter((l) => l.ingredientId && Number(l.quantity) > 0);
+  const validIngs = ings.filter(
+    (l) => (l.ingredientId || l.ingredientName?.trim()) && Number(l.quantity) > 0 && (l.uomId || l.uomSymbol),
+  );
   const stepText = steps
     .map((s) => s.trim())
     .filter(Boolean)
@@ -341,11 +409,13 @@ function RecipeForm() {
   }, [laborRatesQuery.data]);
 
   const riskBufferDecimal = Math.min(1, Math.max(0, (Number(riskBufferPercentage) || 0) / 100));
+  const hppIngs = validIngs.filter((l) => l.ingredientId && l.uomId);
+  const hppTools = tools.filter((t) => t.toolId);
   const liveHpp = useMemo(
     () =>
       calculateClientHpp({
-        ings: validIngs,
-        tools,
+        ings: hppIngs,
+        tools: hppTools,
         ingredientsById,
         toolsById,
         conversions: (uomConversionsQuery.data?.data ?? []) as HppConversion[],
@@ -355,8 +425,8 @@ function RecipeForm() {
         riskBufferPercentage: riskBufferDecimal,
       }),
     [
-      validIngs,
-      tools,
+      hppIngs,
+      hppTools,
       ingredientsById,
       toolsById,
       uomConversionsQuery.data,
@@ -402,12 +472,21 @@ function RecipeForm() {
       activateProduct,
       isComplete: complete && completable,
       ingredients: validIngs.map((l) => ({
-        ingredientId: l.ingredientId,
+        ...(l.ingredientId ? { ingredientId: l.ingredientId } : { ingredientName: l.ingredientName?.trim() }),
         quantity: String(Number(l.quantity)),
-        uomId: l.uomId,
+        ...(l.uomId ? { uomId: l.uomId } : {}),
+        ...(l.uomSymbol ? { uomSymbol: l.uomSymbol } : {}),
         notes: l.notes || null,
+        ...(l.standardReferencePrice ? { standardReferencePrice: String(Number(l.standardReferencePrice)) } : {}),
       })),
-      tools: tools.filter((t) => t.toolId).map((t) => ({ toolId: t.toolId, quantity: t.quantity })),
+      tools: tools
+        .filter((t) => t.toolId || t.toolName?.trim())
+        .map((t) => ({
+          ...(t.toolId ? { toolId: t.toolId } : { toolName: t.toolName?.trim() }),
+          quantity: t.quantity || 1,
+          ...(t.purchaseCost ? { purchaseCost: String(Number(t.purchaseCost)) } : {}),
+          ...(t.usefulLife ? { usefulLife: Math.max(1, Math.round(Number(t.usefulLife))) } : {}),
+        })),
     };
 
     try {
@@ -452,6 +531,42 @@ function RecipeForm() {
           <div className="py-12 text-center text-sm text-muted-foreground">Memuat resep...</div>
         ) : (
           <div className="space-y-5 pb-6">
+            <Card className="space-y-3 p-4">
+              <SectionTitle
+                action={
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-input px-3 py-2 text-sm font-medium hover:bg-muted">
+                    {scanRecipe.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
+                    {scanRecipe.isPending ? "Membaca..." : "Scan Foto Resep"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      disabled={scanRecipe.isPending}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] ?? null;
+                        void onScanFile(f);
+                        e.currentTarget.value = "";
+                      }}
+                    />
+                  </label>
+                }
+              >
+                <span className="inline-flex items-center gap-2"><ScanLine className="h-4 w-4" /> Autofill dari Foto (AI)</span>
+              </SectionTitle>
+              <p className="text-xs text-muted-foreground">
+                Upload foto resep/catatan. AI akan mengekstrak bahan, alat, langkah, dan estimasi harga/lifespan. Cek kembali sebelum simpan.
+              </p>
+              {scanWarnings.length > 0 && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                  <div className="font-medium mb-1">Perlu dicek:</div>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    {scanWarnings.map((w, i) => <li key={i}>{w}</li>)}
+                  </ul>
+                </div>
+              )}
+            </Card>
+
             <RecipeBasicInfoSection
               products={products}
               productId={productId}

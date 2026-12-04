@@ -11,9 +11,14 @@ import { uid } from "@/lib/db/logic";
 export type IngLine = {
   key: string;
   ingredientId: string;
+  ingredientName?: string;
   quantity: string;
   uomId: string;
+  uomSymbol?: string;
   notes: string;
+  isNew?: boolean;
+  aiConfidence?: "high" | "medium" | "low";
+  standardReferencePrice?: string;
 };
 
 interface RecipeIngredientsSectionProps {
@@ -174,22 +179,37 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo, onResolvedI
         {ings.map((l) => (
           <Card key={l.key} className="space-y-2.5 p-3">
             <div className="flex gap-2">
-              <div className="flex-1">
-                <SearchableSelect
-                  value={l.ingredientId}
-                  options={ingredientOptions}
-                  placeholder="Cari nama bahan..."
-                  emptyText="Bahan tidak ditemukan"
-                  onSearch={setIngredientQ}
-                  isSearching={ingredientsQuery.isLoading}
-                  disableClientFilter
-                  onChange={(nextIngredientId) =>
-                    updateLine(l.key, {
-                      ingredientId: nextIngredientId,
-                      uomId: defaultUomId(nextIngredientId) || l.uomId,
-                    })
-                  }
-                />
+              <div className="flex-1 space-y-1">
+                {l.isNew || (!l.ingredientId && l.ingredientName) ? (
+                  <>
+                    <input
+                      value={l.ingredientName ?? ""}
+                      onChange={(e) => updateLine(l.key, { ingredientName: e.target.value })}
+                      placeholder="Nama bahan baru"
+                      className={inputCls}
+                    />
+                    <div className="flex flex-wrap items-center gap-1 text-[11px] text-amber-700">
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium">Baru dari scan/AI</span>
+                      {l.aiConfidence && <span>confidence: {l.aiConfidence}</span>}
+                    </div>
+                  </>
+                ) : (
+                  <SearchableSelect
+                    value={l.ingredientId}
+                    options={ingredientOptions}
+                    placeholder="Cari nama bahan..."
+                    emptyText="Bahan tidak ditemukan"
+                    onSearch={setIngredientQ}
+                    isSearching={ingredientsQuery.isLoading}
+                    disableClientFilter
+                    onChange={(nextIngredientId) =>
+                      updateLine(l.key, {
+                        ingredientId: nextIngredientId,
+                        uomId: defaultUomId(nextIngredientId) || l.uomId,
+                      })
+                    }
+                  />
+                )}
               </div>
               <button
                 type="button"
@@ -210,16 +230,30 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo, onResolvedI
               <div className="flex-1">
                 <SearchableSelect
                   value={l.uomId}
-                  onChange={(value) => updateLine(l.key, { uomId: value })}
+                  onChange={(value) => {
+                    const sym = uoms.find((u: any) => u.id === value)?.symbol;
+                    updateLine(l.key, { uomId: value, ...(sym ? { uomSymbol: sym } : {}) } as any);
+                  }}
                   placeholder="Cari satuan..."
                   emptyText="Satuan tidak ditemukan"
-                  options={compatibleUoms(l.ingredientId).map((u) => ({
+                  options={(l.isNew || (!l.ingredientId && l.ingredientName) ? uoms : compatibleUoms(l.ingredientId)).map((u: any) => ({
                     value: u.id,
                     label: `${u.name} (${u.symbol})`,
                   }))}
                 />
               </div>
             </div>
+            {l.isNew && (
+              <input
+                type="number"
+                min="0"
+                step="any"
+                placeholder="Harga referensi (estimasi AI, bisa diedit)"
+                value={l.standardReferencePrice ?? ""}
+                onChange={(e) => updateLine(l.key, { standardReferencePrice: e.target.value } as any)}
+                className={inputCls}
+              />
+            )}
             <input
               placeholder="Catatan (opsional)"
               value={l.notes}

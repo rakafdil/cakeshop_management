@@ -214,7 +214,8 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
     const convFactorNum = Number(convFactor);
     const hasConvFactor = convFactor.trim() !== "";
     const hasConvTarget = convTargetUomId.trim() !== "";
-    const wantsConversion = hasConvFactor || hasConvTarget;
+    // Konversi dianggap diisi hanya jika nilai faktor diisi. Target bisa ter-prefill default.
+    const wantsConversion = hasConvFactor;
     if (wantsConversion) {
       if (!hasConvTarget) {
         toast.error("Satuan konversi wajib dipilih");

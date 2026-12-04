@@ -49,6 +49,7 @@ function InventoryDetailPage() {
   const addPrice = useAddIngredientPrice();
 
   const [price, setPrice] = useState("");
+  const [priceQty, setPriceQty] = useState("1");
   const [sheet, setSheet] = useState<"price" | null>(null);
 
   const ingredient = ingredientQuery.data;
@@ -59,12 +60,18 @@ function InventoryDetailPage() {
     id: itemPrice.id,
     price: Number(itemPrice.price),
     previousPrice: itemPrice.previousPrice == null ? null : Number(itemPrice.previousPrice),
+    purchaseQty: itemPrice.purchaseQty == null ? 1 : Number(itemPrice.purchaseQty),
     changedAt: String(itemPrice.changedAt),
   }));
 
   useEffect(() => {
     const latest = priceHistoryQuery.data?.data?.[0];
-    if (latest) setPrice(latest.price);
+    if (latest) {
+      const q = Number(latest.purchaseQty ?? 1);
+      const qty = Number.isFinite(q) && q > 0 ? q : 1;
+      setPrice(String(Math.round(Number(latest.price) * qty)));
+      setPriceQty(String(qty));
+    }
   }, [priceHistoryQuery.data]);
 
   const loadError =
@@ -223,11 +230,26 @@ function InventoryDetailPage() {
                 Minimum {qtyFmt(Number(ingredient.minimumStock))} {uom}
                 {low && " · di bawah minimum!"}
               </p>
-              {isAdmin && (
-                <p className="mt-2 text-sm">
-                  Harga terakhir <b>{rupiah(apiPrices[0]?.price ?? 0)}</b>/{uom}
-                </p>
-              )}
+              {isAdmin && (() => {
+                const perUnit = Number(ingredient.standardReferencePrice ?? apiPrices[0]?.price ?? 0);
+                const packQty = Number(ingredient.standardPurchaseQty ?? 1);
+                const hasPack = Number.isFinite(packQty) && packQty > 0 && packQty !== 1;
+                const total = perUnit * (hasPack ? packQty : 1);
+                return (
+                  <p className="mt-2 text-sm">
+                    Harga beli{" "}
+                    <b>{rupiah(total)}</b>
+                    <span className="text-muted-foreground">
+                      {" "}/ {hasPack ? `${qtyFmt(packQty)} ` : ""}{uom}
+                    </span>
+                    {hasPack && (
+                      <span className="ml-1 text-xs text-muted-foreground">
+                        ({rupiah(perUnit)}/{uom})
+                      </span>
+                    )}
+                  </p>
+                );
+              })()}
             </Card>
 
             <div className={`mt-3 grid gap-2.5 ${isAdmin ? "grid-cols-2" : "grid-cols-1"}`}>
@@ -235,7 +257,10 @@ function InventoryDetailPage() {
                 <Button
                   variant="outline"
                   onClick={() => {
-                    setPrice(String(apiPrices[0]?.price ?? ""));
+                    const latest = apiPrices[0];
+                    const q = latest?.purchaseQty && latest.purchaseQty > 0 ? latest.purchaseQty : 1;
+                    setPrice(String(Math.round((latest?.price ?? 0) * q)));
+                    setPriceQty(String(q));
                     setSheet("price");
                   }}
                 >
@@ -248,16 +273,20 @@ function InventoryDetailPage() {
               <>
                 <SectionTitle>Riwayat harga</SectionTitle>
                 <Card className="divide-y p-0">
-                  {apiPrices.map((p) => (
+                  {apiPrices.map((p) => {
+                    const hasPack = Number.isFinite(p.purchaseQty) && p.purchaseQty > 0 && p.purchaseQty !== 1;
+                    const total = p.price * (hasPack ? p.purchaseQty : 1);
+                    return (
                     <div key={p.id} className="flex items-center justify-between p-3.5 text-sm">
                       <span className="text-muted-foreground">{dateTimeFmt(p.changedAt)}</span>
                       <span>
                         {p.previousPrice != null && (
                           <span className="mr-2 text-xs text-muted-foreground line-through">
-                            {rupiah(p.previousPrice)}
+                            {rupiah(p.previousPrice * (hasPack ? p.purchaseQty : 1))}
                           </span>
                         )}
-                        <b>{rupiah(p.price)}</b>
+                        <b>{rupiah(total)}</b>
+                        <span className="text-muted-foreground"> / {hasPack ? `${qtyFmt(p.purchaseQty)} ` : ""}{uom}</span>
                         {p.previousPrice != null && (
                           <Badge
                             tone={
@@ -266,12 +295,13 @@ function InventoryDetailPage() {
                                 : "ml-2 bg-success/15 text-success"
                             }
                           >
-                            {p.price > p.previousPrice ? "▲" : "▼"}
+                            {p.price > p.previousPrice ? "↑" : "↓"}
                           </Badge>
                         )}
                       </span>
                     </div>
-                  ))}
+                    );
+                  })}
                 </Card>
               </>
             )}
@@ -283,27 +313,53 @@ function InventoryDetailPage() {
             >
               <div className="space-y-4">
                 <Field
-                  label={`Harga per ${uom}`}
+                  label="Harga beli (Rp)"
                   hint="HPP semua resep yang memakai bahan ini akan otomatis dihitung ulang."
                 >
-                  <input
-                    type="number"
-                    value={price}
-                    onChange={(e) => setPrice(e.target.value)}
-                    className={inputCls}
-                  />
+                  <div className="flex items-center gap-2">
+                    <div className="relative min-w-0 flex-1">
+                      <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">Rp</span>
+                      <input
+                        type="number"
+                        value={price}
+                        onChange={(e) => setPrice(e.target.value)}
+                        className={`${inputCls} pl-10`}
+                      />
+                    </div>
+                    <span className="shrink-0 text-sm text-muted-foreground">untuk</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={priceQty}
+                      onChange={(e) => setPriceQty(e.target.value)}
+                      className={`${inputCls} w-24 shrink-0 tabular-nums`}
+                    />
+                    <span className="shrink-0 text-sm font-medium text-muted-foreground">{uom}</span>
+                  </div>
+                  {Number(price) > 0 && Number(priceQty) > 0 && (
+                    <p className="text-[11px] text-muted-foreground">
+                      = {rupiah(Number(price) / Number(priceQty))} / {uom}
+                    </p>
+                  )}
                 </Field>
                 <Button
                   className="w-full"
                   disabled={addPrice.isPending}
                   onClick={async () => {
-                    const n = Number(price);
-                    if (!(n >= 0)) {
+                    const total = Number(price);
+                    const qty = Number(priceQty);
+                    if (!(total >= 0)) {
                       toast.error("Harga tidak valid");
                       return;
                     }
+                    if (!Number.isFinite(qty) || qty <= 0) {
+                      toast.error("Jumlah satuan harga harus lebih dari 0");
+                      return;
+                    }
                     try {
-                      await addPrice.mutateAsync({ id, body: { price: String(n) } });
+                      const perUnit = qty > 0 ? total / qty : total;
+                      await addPrice.mutateAsync({ id, body: { price: String(Number(perUnit.toFixed(6))), purchaseQty: String(qty) } });
                       toast.success("Harga diperbarui");
                       setSheet(null);
                     } catch (error) {

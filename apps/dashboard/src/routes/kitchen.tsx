@@ -332,9 +332,17 @@ function Kitchen() {
                               style={{ width: `${pct}%` }}
                             />
                           </div>
-                          <p className="mt-1.5 text-[11px] text-muted-foreground">
-                            Minimum {qtyFmt(Number(i.minimumStock))} {unit}
-                          </p>
+                          <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                            <span>Minimum {qtyFmt(Number(i.minimumStock))} {unit}</span>
+                            {(() => {
+                              const perUnit = Number(i.standardReferencePrice ?? 0);
+                              if (!(perUnit > 0)) return null;
+                              const packQty = Number((i as any).standardPurchaseQty ?? 1);
+                              const hasPack = Number.isFinite(packQty) && packQty > 0 && packQty !== 1;
+                              const total = perUnit * (hasPack ? packQty : 1);
+                              return <span>Harga {rupiah(total)} / {hasPack ? `${qtyFmt(packQty)} ` : ""}{unit}</span>;
+                            })()}
+                          </div>
                         </Card>
                       </Link>
                     );

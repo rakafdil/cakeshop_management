@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { Loader2, Sparkles } from "lucide-react";
+import { Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Card, Field, inputCls } from "@/components/app-shell";
@@ -33,9 +33,10 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
   const [initialPriceTotal, setInitialPriceTotal] = useState("");
   const [initialPriceQty, setInitialPriceQty] = useState("1");
   const [active, setActive] = useState(true);
-  const [convTargetUomId, setConvTargetUomId] = useState("");
-  const [convFactor, setConvFactor] = useState("");
-  const [convHydratedId, setConvHydratedId] = useState<string | undefined>(undefined);
+  type ConvRow = { key: string; id?: string; toUomId: string; factor: string };
+  const [convRows, setConvRows] = useState<ConvRow[]>([]);
+  const [convHydratedFor, setConvHydratedFor] = useState<string | undefined>(undefined);
+  const [deletedConvIds, setDeletedConvIds] = useState<string[]>([]);
   const [knownUoms, setKnownUoms] = useState<Record<string, { id: string; name: string; symbol: string; type?: string }>>({});
   const [aiNote, setAiNote] = useState<{ note: string; confidence: string; provider: string; sources: { title: string; url: string }[] } | null>(null);
 
@@ -65,7 +66,7 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
   const unitSymbol = selectedUom?.symbol ?? "satuan";
   const weightVolumeUoms = allUoms.filter((u) => u.type === "weight" || u.type === "volume");
   const conversionTargetUoms = allUoms.filter((u) => u.id !== effectiveUomId);
-  const existingConversion = conversionsQuery.data?.data?.[0];
+  const existingConversions = conversionsQuery.data?.data ?? [];
   const totalNum = Number(priceTotal);
   const qtyNum = Number(priceQty);
   const perUnitPrice =
@@ -112,9 +113,9 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
       setInitialPriceTotal("");
       setInitialPriceQty("1");
       setActive(true);
-      setConvTargetUomId("");
-      setConvFactor("");
-      setConvHydratedId(undefined);
+      setConvRows([]);
+      setConvHydratedFor(undefined);
+      setDeletedConvIds([]);
       setAiNote(null);
       return;
     }
@@ -127,7 +128,8 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
       const existingQty = ex.standardPurchaseQty != null ? Number(ex.standardPurchaseQty) : 1;
       const normalizedQty = Number.isFinite(existingQty) && existingQty > 0 ? String(existingQty) : "1";
       const total = existingPrice > 0 ? existingPrice * (Number(normalizedQty) || 1) : 0;
-      const normalizedPrice = total > 0 ? sanitizeDigits(String(Math.round((total + Number.EPSILON) * 100) / 100)) : "";
+      // Simpan sebagai digit rupiah (tanpa desimal) agar cocok dengan sanitizeDigits/formatThousands.
+      const normalizedPrice = total > 0 ? String(Math.round(total)) : "";
       setPriceTotal(normalizedPrice);
       setPriceQty(normalizedQty);
       setInitialPriceTotal(normalizedPrice);
@@ -139,23 +141,18 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
   useEffect(() => {
     if (!id) return;
     if (conversionsQuery.isLoading) return;
-    if (existingConversion && convHydratedId !== existingConversion.id) {
-      setConvTargetUomId(existingConversion.toUomId);
-      setConvFactor(String(existingConversion.conversionFactor));
-      setConvHydratedId(existingConversion.id);
-      return;
-    }
-    if (!existingConversion && convHydratedId === undefined) {
-      setConvHydratedId("__none__");
-    }
-  }, [id, conversionsQuery.isLoading, existingConversion, convHydratedId]);
-
-  useEffect(() => {
-    if (convTargetUomId) return;
-    const gram = weightVolumeUoms.find((u) => u.symbol === "g" || u.symbol === "gr");
-    const fallback = gram ?? weightVolumeUoms.find((u) => u.id !== effectiveUomId) ?? conversionTargetUoms[0];
-    if (fallback) setConvTargetUomId(fallback.id);
-  }, [convTargetUomId, weightVolumeUoms, conversionTargetUoms, effectiveUomId]);
+    if (convHydratedFor === id) return;
+    setConvRows(
+      existingConversions.map((c) => ({
+        key: c.id,
+        id: c.id,
+        toUomId: c.toUomId,
+        factor: String(c.conversionFactor),
+      })),
+    );
+    setDeletedConvIds([]);
+    setConvHydratedFor(id);
+  }, [id, conversionsQuery.isLoading, convHydratedFor, existingConversions]);
 
   useEffect(() => {
     const error = allUomsQuery.error ?? ingredientQuery.error;
@@ -211,20 +208,32 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
       return;
     }
 
-    const convFactorNum = Number(convFactor);
-    const hasConvFactor = convFactor.trim() !== "";
-    const hasConvTarget = convTargetUomId.trim() !== "";
-    // Konversi dianggap diisi hanya jika nilai faktor diisi. Target bisa ter-prefill default.
-    const wantsConversion = hasConvFactor;
-    if (wantsConversion) {
-      if (!hasConvTarget) {
+    const filledConvRows = convRows.filter((r) => r.factor.trim() !== "");
+    const clearedExistingConvIds = convRows
+      .filter((r) => r.id && r.factor.trim() === "")
+      .map((r) => r.id as string);
+    for (const row of filledConvRows) {
+      if (!row.toUomId) {
         toast.error("Satuan konversi wajib dipilih");
         return;
       }
-      if (!Number.isFinite(convFactorNum) || convFactorNum <= 0) {
+      const f = Number(row.factor);
+      if (!Number.isFinite(f) || f <= 0) {
         toast.error("Nilai konversi harus lebih dari 0");
         return;
       }
+      if (row.toUomId === effectiveUomId) {
+        toast.error("Satuan konversi tidak boleh sama dengan satuan beli");
+        return;
+      }
+    }
+    const seenTo = new Set<string>();
+    for (const row of filledConvRows) {
+      if (seenTo.has(row.toUomId)) {
+        toast.error("Satuan konversi duplikat. Gunakan satuan yang berbeda per baris.");
+        return;
+      }
+      seenTo.add(row.toUomId);
     }
 
     try {
@@ -261,20 +270,24 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
         });
       }
 
-      if (wantsConversion) {
+      // Hapus konversi yang dibuang user / dikosongkan.
+      const toDelete = [...new Set([...deletedConvIds, ...clearedExistingConvIds])];
+      for (const delId of toDelete) {
+        await deleteConversionMutation.mutateAsync(delId);
+      }
+      // Simpan/update konversi yang diisi.
+      for (const row of filledConvRows) {
         const payload = {
           ingredientId: response.id,
           fromUomId: effectiveUomId,
-          toUomId: convTargetUomId,
-          conversionFactor: String(convFactorNum),
+          toUomId: row.toUomId,
+          conversionFactor: String(Number(row.factor)),
         };
-        if (existingConversion) {
-          await updateConversionMutation.mutateAsync({ id: existingConversion.id, body: payload });
+        if (row.id) {
+          await updateConversionMutation.mutateAsync({ id: row.id, body: payload });
         } else {
           await createConversionMutation.mutateAsync(payload);
         }
-      } else if (existingConversion) {
-        await deleteConversionMutation.mutateAsync(existingConversion.id);
       }
 
       toast.success("Bahan disimpan");
@@ -338,30 +351,63 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
         </Field>
 
         <Field
-          label={`Konversi 1 ${unitSymbol} (opsional)`}
-          hint="Isi jika satuan beli ini perlu dikonversi ke satuan lain saat dipakai resep (mis. 1 pcs = 200 g, 1 cup = 120 g untuk bahan ini). Kosongkan jika tidak perlu."
+          label={`Konversi per 1 ${unitSymbol} (opsional)`}
+          hint="Tambahkan jika bahan ini bisa dipakai dengan takaran/satuan berbeda (mis. 1 pcs = 200 g, 1 sdm = 15 g). Kosongkan baris yang tidak dipakai."
         >
-          <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
-            <span className="shrink-0 text-sm text-muted-foreground">1 {unitSymbol} =</span>
-            <input
-              type="number"
-              step="any"
-              min={0}
-              placeholder="contoh: 200"
-              value={convFactor}
-              onChange={(e) => setConvFactor(e.target.value)}
-              className={`${inputCls} tabular-nums`}
-            />
-            <SearchableSelect
-              value={convTargetUomId}
-              onChange={setConvTargetUomId}
-              placeholder="Pilih satuan..."
-              emptyText="Satuan tidak ditemukan"
-              options={conversionTargetUoms.map((u) => ({
-                value: u.id,
-                label: `${u.name} (${u.symbol})`,
-              }))}
-            />
+          <div className="space-y-2">
+            {convRows.map((row, idx) => (
+              <div key={row.key} className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
+                <span className="shrink-0 text-sm text-muted-foreground">1 {unitSymbol} =</span>
+                <input
+                  type="number"
+                  step="any"
+                  min={0}
+                  placeholder="contoh: 200"
+                  value={row.factor}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setConvRows((prev) => prev.map((r, i) => (i === idx ? { ...r, factor: v } : r)));
+                  }}
+                  className={`${inputCls} tabular-nums`}
+                />
+                <SearchableSelect
+                  value={row.toUomId}
+                  onChange={(val) => setConvRows((prev) => prev.map((r, i) => (i === idx ? { ...r, toUomId: val } : r)))}
+                  placeholder="Pilih satuan..."
+                  emptyText="Satuan tidak ditemukan"
+                  options={conversionTargetUoms.map((u) => ({
+                    value: u.id,
+                    label: `${u.name} (${u.symbol})`,
+                  }))}
+                />
+                <button
+                  type="button"
+                  aria-label="Hapus konversi"
+                  className="rounded-lg border p-2 text-muted-foreground hover:text-destructive"
+                  onClick={() => {
+                    setConvRows((prev) => prev.filter((_, i) => i !== idx));
+                    if (row.id) setDeletedConvIds((prev) => [...prev, row.id!]);
+                  }}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                const gram = weightVolumeUoms.find((u) => u.symbol === "g" || u.symbol === "gr");
+                const fallback = gram ?? weightVolumeUoms.find((u) => u.id !== effectiveUomId) ?? conversionTargetUoms[0];
+                setConvRows((prev) => [
+                  ...prev,
+                  { key: `new-${Date.now()}-${prev.length}`, toUomId: fallback?.id ?? "", factor: "" },
+                ]);
+              }}
+            >
+              <Plus className="h-4 w-4" />
+              Tambah konversi
+            </button>
           </div>
         </Field>
       </Card>

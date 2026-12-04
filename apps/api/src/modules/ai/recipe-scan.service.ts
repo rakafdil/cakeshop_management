@@ -160,58 +160,72 @@ ${ingRef || "- (tidak ada data bahan)"}
 Daftar alat master tersedia (id | name):
 ${toolRef || "- (tidak ada data alat)"}`;
 
-  let res: Response;
-  try {
-    res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [
-                { text: prompt },
-                { inline_data: { mime_type: mimeType, data: base64 } },
-              ],
+  const models = [env.GEMINI_MODEL, "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+    .filter((m, i, arr) => Boolean(m) && arr.indexOf(m) === i);
+
+  let lastErr: ApiError | null = null;
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i]!;
+    let res: Response;
+    try {
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  { text: prompt },
+                  { inline_data: { mime_type: mimeType, data: base64 } },
+                ],
+              },
+            ],
+            generationConfig: {
+              temperature: 0.1,
+              maxOutputTokens: 4096,
+              responseMimeType: "application/json",
+              responseSchema: SCAN_JSON_SCHEMA,
+              // Matikan thinking untuk ekstraksi terstruktur agar respons cepat (hindari timeout 100s/524)
+              thinkingConfig: { thinkingBudget: 0 },
             },
-          ],
-          generationConfig: {
-            temperature: 0.1,
-            maxOutputTokens: 4096,
-            responseMimeType: "application/json",
-            responseSchema: SCAN_JSON_SCHEMA,
-            // Matikan thinking untuk ekstraksi terstruktur agar respons cepat (hindari timeout 100s/524)
-            thinkingConfig: { thinkingBudget: 0 },
-          },
-        }),
-        ...(env.AI_SCAN_TIMEOUT_MS > 0 ? { signal: AbortSignal.timeout(env.AI_SCAN_TIMEOUT_MS) } : {}),
-      },
-    );
-  } catch (err) {
-    if (env.AI_SCAN_TIMEOUT_MS > 0 && err instanceof Error && err.name === "TimeoutError") {
-      throw new ApiError(504, "AI_UPSTREAM_ERROR", `Scan resep timeout setelah ${env.AI_SCAN_TIMEOUT_MS}ms`);
+          }),
+          ...(env.AI_SCAN_TIMEOUT_MS > 0 ? { signal: AbortSignal.timeout(env.AI_SCAN_TIMEOUT_MS) } : {}),
+        },
+      );
+    } catch (err) {
+      if (env.AI_SCAN_TIMEOUT_MS > 0 && err instanceof Error && err.name === "TimeoutError") {
+        lastErr = new ApiError(504, "AI_UPSTREAM_ERROR", `Scan resep timeout setelah ${env.AI_SCAN_TIMEOUT_MS}ms (model: ${model})`);
+        if (i < models.length - 1) continue;
+        throw lastErr;
+      }
+      throw err;
     }
-    throw err;
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      const retryable = res.status === 429 || res.status === 503 || /UNAVAILABLE|RESOURCE_EXHAUSTED|high demand/i.test(text);
+      lastErr = new ApiError(502, "AI_UPSTREAM_ERROR", `Gemini error (${res.status}, model: ${model}): ${text.slice(0, 200)}`);
+      if (retryable && i < models.length - 1) continue;
+      throw lastErr;
+    }
+
+    const json = (await res.json()) as any;
+    const text =
+      json?.candidates?.[0]?.content?.parts
+        ?.map((p: any) => (typeof p?.text === "string" ? p.text : ""))
+        .join("") ?? "";
+    if (!text.trim()) throw new ApiError(502, "AI_BAD_RESPONSE", `Respons Gemini kosong (model: ${model})`);
+    try {
+      return { raw: JSON.parse(text), model };
+    } catch {
+      throw new ApiError(502, "AI_BAD_RESPONSE", `Respons Gemini bukan JSON valid (model: ${model})`);
+    }
   }
 
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new ApiError(502, "AI_UPSTREAM_ERROR", `Gemini error (${res.status}): ${text.slice(0, 200)}`);
-  }
-
-  const json = (await res.json()) as any;
-  const text =
-    json?.candidates?.[0]?.content?.parts
-      ?.map((p: any) => (typeof p?.text === "string" ? p.text : ""))
-      .join("") ?? "";
-  if (!text.trim()) throw new ApiError(502, "AI_BAD_RESPONSE", "Respons Gemini kosong");
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new ApiError(502, "AI_BAD_RESPONSE", "Respons Gemini bukan JSON valid");
-  }
+  throw lastErr ?? new ApiError(502, "AI_UPSTREAM_ERROR", "Gemini scan gagal");
 }
 
 
@@ -380,7 +394,7 @@ export async function scanRecipeFromImage(file: File): Promise<ScanRecipeData> {
   const validToolIds = new Map(toolRows.map((t) => [t.id, t]));
   const ingredientByNorm = new Map(ingredientRows.map((i) => [normalizeName(i.name), i]));
   const toolByNorm = new Map(toolRows.map((t) => [normalizeName(t.name), t]));
-  const raw = await geminiExtractRecipe(bytes, mime, uomRows, ingredientRows, toolRows);
+  const { raw, model: usedModel } = await geminiExtractRecipe(bytes, mime, uomRows, ingredientRows, toolRows);
 
   const warnings: string[] = Array.isArray(raw?.warnings)
     ? raw.warnings.map((w: unknown) => cleanText(w, 300)).filter(Boolean)
@@ -493,6 +507,6 @@ export async function scanRecipeFromImage(file: File): Promise<ScanRecipeData> {
     ingredients: finalIngredients,
     tools: finalTools,
     warnings: [...new Set(warnings)],
-    model: env.GEMINI_MODEL,
+    model: usedModel,
   };
 }

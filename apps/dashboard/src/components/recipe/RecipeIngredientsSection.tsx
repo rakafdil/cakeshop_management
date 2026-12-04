@@ -207,17 +207,18 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo, onResolvedI
                 onChange={(e) => updateLine(l.key, { quantity: e.target.value })}
                 className={`${inputCls} flex-1`}
               />
-              <select
-                value={l.uomId}
-                onChange={(e) => updateLine(l.key, { uomId: e.target.value })}
-                className={`${inputCls} flex-1`}
-              >
-                {compatibleUoms(l.ingredientId).map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.symbol}
-                  </option>
-                ))}
-              </select>
+              <div className="flex-1">
+                <SearchableSelect
+                  value={l.uomId}
+                  onChange={(value) => updateLine(l.key, { uomId: value })}
+                  placeholder="Cari satuan..."
+                  emptyText="Satuan tidak ditemukan"
+                  options={compatibleUoms(l.ingredientId).map((u) => ({
+                    value: u.id,
+                    label: `${u.name} (${u.symbol})`,
+                  }))}
+                />
+              </div>
             </div>
             <input
               placeholder="Catatan (opsional)"

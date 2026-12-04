@@ -31,14 +31,12 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
   const [priceTotal, setPriceTotal] = useState("");
   const [priceQty, setPriceQty] = useState("1");
   const [active, setActive] = useState(true);
-  const [uomQ, setUomQ] = useState("");
   const [convTargetUomId, setConvTargetUomId] = useState("");
   const [convFactor, setConvFactor] = useState("");
   const [convHydratedId, setConvHydratedId] = useState<string | undefined>(undefined);
   const [knownUoms, setKnownUoms] = useState<Record<string, { id: string; name: string; symbol: string; type?: string }>>({});
   const [aiNote, setAiNote] = useState<{ note: string; confidence: string; provider: string; sources: { title: string; url: string }[] } | null>(null);
 
-  const uomsQuery = useUoms({ q: uomQ || undefined, pageSize: 5 });
   const allUomsQuery = useUoms({ pageSize: 100 });
   const ingredientQuery = useIngredient(id);
   const conversionsQuery = useUomConversions(id ? { ingredientId: id, pageSize: 100 } : {}, Boolean(id));
@@ -50,19 +48,18 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
   const deleteConversionMutation = useDeleteUomConversion();
   const estimatePriceMutation = useEstimatePrice();
 
-  const uoms = uomsQuery.data?.data ?? [];
   const allUoms = allUomsQuery.data?.data ?? [];
   useEffect(() => {
-    if (uoms.length === 0 && allUoms.length === 0) return;
+    if (allUoms.length === 0) return;
     setKnownUoms((prev) => {
       const next = { ...prev };
-      for (const u of [...allUoms, ...uoms]) next[u.id] = { id: u.id, name: u.name, symbol: u.symbol, type: u.type };
+      for (const u of allUoms) next[u.id] = { id: u.id, name: u.name, symbol: u.symbol, type: u.type };
       return next;
     });
-  }, [uoms, allUoms]);
+  }, [allUoms]);
   const ex = ingredientQuery.data;
-  const effectiveUomId = uomId || uoms[0]?.id || "";
-  const selectedUom = knownUoms[effectiveUomId] ?? [...allUoms, ...uoms].find((u) => u.id === effectiveUomId);
+  const effectiveUomId = uomId || allUoms[0]?.id || "";
+  const selectedUom = knownUoms[effectiveUomId] ?? allUoms.find((u) => u.id === effectiveUomId);
   const unitSymbol = selectedUom?.symbol ?? "satuan";
   const isCountUom = selectedUom?.type === "count";
   const weightVolumeUoms = allUoms.filter((u) => u.type === "weight" || u.type === "volume");
@@ -87,7 +84,6 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
   }, [effectiveUomId, knownUoms]);
 
   const loading =
-    uomsQuery.isLoading ||
     allUomsQuery.isLoading ||
     (Boolean(id) && (ingredientQuery.isLoading || conversionsQuery.isLoading));
   const saving =
@@ -150,11 +146,11 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
   }, [isCountUom, convTargetUomId, weightVolumeUoms]);
 
   useEffect(() => {
-    const error = uomsQuery.error ?? ingredientQuery.error;
+    const error = allUomsQuery.error ?? ingredientQuery.error;
     if (error) {
       toast.error(error instanceof Error ? error.message : "Gagal memuat bahan");
     }
-  }, [uomsQuery.error, ingredientQuery.error]);
+  }, [allUomsQuery.error, ingredientQuery.error]);
 
   const handleEstimatePrice = async () => {
     if (!name.trim() || name.trim().length < 2) {
@@ -176,7 +172,7 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
       // Match suggested UOM to existing UOM if possible
       const suggested = result.suggestedUomSymbol?.toLowerCase().trim();
       if (suggested) {
-        const match = [...allUoms, ...uoms].find(
+        const match = allUoms.find(
           (u) => u.symbol.toLowerCase() === suggested || u.name.toLowerCase() === suggested,
         );
         if (match) setUomId(match.id);
@@ -317,16 +313,13 @@ export function IngredientForm({ id, formId, returnTo, onStatusChange }: Invento
             placeholder="Cari satuan..."
             emptyText="Satuan tidak ditemukan"
             options={(() => {
-              const list = uoms.map((u) => ({ value: u.id, label: `${u.name} (${u.symbol})` }));
+              const list = allUoms.map((u) => ({ value: u.id, label: `${u.name} (${u.symbol})` }));
               if (effectiveUomId && !list.some((o) => o.value === effectiveUomId) && knownUoms[effectiveUomId]) {
                 const u = knownUoms[effectiveUomId];
                 list.unshift({ value: u.id, label: `${u.name} (${u.symbol})` });
               }
               return list;
             })()}
-            onSearch={setUomQ}
-            isSearching={uomsQuery.isLoading}
-            disableClientFilter
           />
         </Field>
 

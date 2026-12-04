@@ -170,6 +170,7 @@ function buildPrompt(
   const evidence = evidenceParts.length ? evidenceParts.join("\n\n") : "TIDAK ADA HASIL PENCARIAN.";
 
   const common = `Kamu adalah asisten estimasi harga untuk toko kue UMKM di Indonesia.
+Lokasi utama: Kab. Pasuruan, Bangil, Jawa Timur dan sekitarnya. Prioritaskan harga dari toko/marketplace/retailer yang relevan dengan wilayah ini (Pasuruan, Bangil, Sidoarjo, Malang, Surabaya, Jawa Timur). Jika tidak ada bukti lokal, gunakan harga Indonesia yang paling relevan dan catat keterbatasannya di note.
 Tugas: estimasi harga berdasarkan bukti pencarian. Jangan mengarang harga, spesifikasi, atau URL sumber.
 Jika bukti tidak cukup, tetap kembalikan JSON valid dengan confidence "low", sources seminimal mungkin yang benar-benar relevan, nilai numerik konservatif "0" bila benar-benar tidak ada bukti, dan jelaskan di note bahwa data tidak cukup.
 Gunakan IDR. Sumber harus URL asli dari hasil pencarian, jangan buat URL baru.
@@ -322,8 +323,8 @@ async function estimateWithStructuredOutput(
 async function searchWithGroqBrowser(input: EstimatePriceInput): Promise<SearchResult[]> {
   // Browser Search tool - no structured outputs in same request
   const query = input.type === "ingredient"
-    ? `harga ${input.name} ${input.uomSymbol ?? ""} Indonesia marketplace kemasan`
-    : `harga beli ${input.name} baru Indonesia alat dapur toko`;
+    ? `harga ${input.name} ${input.uomSymbol ?? ""} Pasuruan Bangil Jawa Timur marketplace kemasan`
+    : `harga beli ${input.name} baru Pasuruan Bangil Jawa Timur alat dapur toko`;
 
   const completion = await groqChat({
     model: env.GROQ_MODEL,
@@ -335,7 +336,7 @@ async function searchWithGroqBrowser(input: EstimatePriceInput): Promise<SearchR
       },
       {
         role: "user",
-        content: `Cari harga aktual untuk: ${query}. Prioritaskan marketplace/retailer Indonesia. Sertakan nama produk, harga, ukuran kemasan/jumlah pakai, dan URL.`,
+        content: `Cari harga aktual untuk: ${query}. Prioritaskan Kab. Pasuruan, Bangil, Jawa Timur dan sekitarnya; jika tidak ada, gunakan marketplace/retailer Indonesia terdekat. Sertakan nama produk, harga, ukuran kemasan/jumlah pakai, dan URL.`,
       },
     ],
     tools: [{ type: "browser_search" }],
@@ -378,8 +379,8 @@ aiRoutes.post("/estimate-price", zValid("json", EstimatePriceInputSchema), async
   }
 
   const query = input.type === "ingredient"
-    ? `${input.name} ${input.uomSymbol ?? ""} harga Indonesia kemasan`
-    : `${input.name} harga beli baru Indonesia alat dapur`;
+    ? `${input.name} ${input.uomSymbol ?? ""} harga di Pasuruan Bangil Jawa Timur kemasan`
+    : `${input.name} harga beli baru di Pasuruan Bangil Jawa Timur alat dapur`;
 
   let searchResults: SearchResult[] = [];
   let provider: "tavily" | "groq-browser" = "tavily";

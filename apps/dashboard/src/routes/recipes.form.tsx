@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppShell, Button, meta } from "@/components/app-shell";
 import { RecipeBasicInfoSection } from "@/components/recipe/RecipeBasicInfoSection";
@@ -10,16 +10,16 @@ import {
 import { RecipePricingPanel } from "@/components/recipe/RecipePricingPanel";
 import { RecipeStepsSection } from "@/components/recipe/RecipeStepsSection";
 import { RecipeToolsSection, type ToolLine } from "@/components/recipe/RecipeToolsSection";
+import { useIngredients, useUomConversions, useUoms } from "@/hooks/use-ingredients";
 import { useProduct, useProducts } from "@/hooks/use-products";
-import {
-  calculateHppBreakdown,
-  canBeComplete,
-  targetMargin as getProductTargetMargin,
-  nowIso,
-  uid,
-} from "@/lib/db/logic";
-import { getDb, mutate, useDb } from "@/lib/db/store";
+import { useCreateRecipe, useDeleteRecipe, useRecipe, useUpdateRecipe } from "@/hooks/use-recipes";
+import { useTools } from "@/hooks/use-tools";
+import { http } from "@/lib/api";
+import { calculateClientHpp, type HppConversion, type HppIngredient, type HppTool } from "@/lib/recipe-hpp";
+import { canBeComplete, targetMargin as getProductTargetMargin } from "@/lib/db/logic";
+import { useDb } from "@/lib/db/store";
 import type { ProductionType } from "@/lib/db/types";
+import { useQuery } from "@tanstack/react-query";
 
 export const Route = createFileRoute("/recipes/form")({
   validateSearch: (
@@ -32,117 +32,169 @@ export const Route = createFileRoute("/recipes/form")({
   } => ({
     ...(typeof s["id"] === "string" ? { id: s["id"] } : {}),
     ...(typeof s["productId"] === "string" ? { productId: s["productId"] } : {}),
-    ...(typeof s["addedIngredientId"] === "string" ? { addedIngredientId: s["addedIngredientId"] } : {}),
+    ...(typeof s["addedIngredientId"] === "string"
+      ? { addedIngredientId: s["addedIngredientId"] }
+      : {}),
     ...(typeof s["addedToolId"] === "string" ? { addedToolId: s["addedToolId"] } : {}),
   }),
   head: () => meta("Form Resep — Cakeshop Manager", "Tambah atau ubah resep produk."),
   component: RecipeForm,
 });
 
+const DRAFT_KEY = "recipe-form-draft";
+const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 10)}`;
+
 function RecipeForm() {
   const { id, productId: preselectedProductId, addedIngredientId, addedToolId } = Route.useSearch();
-  const db = useDb();
   const nav = useNavigate();
+  const db = useDb(); // used for live HPP preview
   const [productQ, setProductQ] = useState("");
+
+  const { data: existing, isLoading: isLoadingRecipe } = useRecipe(id);
+  const createRecipe = useCreateRecipe();
+  const updateRecipe = useUpdateRecipe();
+  const deleteRecipe = useDeleteRecipe();
+
   const { products: searchedProducts, isLoading: isSearchingProducts } = useProducts({
     pageSize: 5,
     ...(productQ.trim() ? { q: productQ.trim() } : {}),
   });
 
-  // TODO: replace with recipe hook when available; submit not yet migrated to hooks.
-  const init = getDb();
-  const existing = id ? init.recipe.find((r) => r.id === id) : undefined;
-  const defaultProductId = existing?.productId ?? preselectedProductId ?? init.product[0]?.id ?? "";
-  const initialProduct = init.product.find((p) => p.id === defaultProductId);
+  // Data for client-side HPP preview
+  const ingredientsQuery = useIngredients({ pageSize: 100 });
+  const toolsQuery = useTools({ pageSize: 100 });
+  useUoms({ pageSize: 100 }); // warm cache for sections
+  const uomConversionsQuery = useUomConversions({ pageSize: 200 });
+  const laborRatesQuery = useQuery({
+    queryKey: ["labor-rates", "latest"],
+    queryFn: async () => {
+      const r = await http.get<{
+        data: { ratePerHour: string | number; effectiveDate?: string }[];
+      }>("/labor-rates", { params: { page: 1, pageSize: 20 } });
+      return r.data.data;
+    },
+    staleTime: 1000 * 60 * 10,
+  });
 
+  const defaultProductId =
+    existing?.productId ?? preselectedProductId ?? searchedProducts[0]?.id ?? "";
   const [productId, setProductId] = useState(defaultProductId);
   const { product: fetchedSelectedProduct } = useProduct(productId || undefined);
-  const products = (() => {
+  const products = useMemo(() => {
     const list = [...searchedProducts];
-    if (fetchedSelectedProduct && !list.some((p) => p.id === fetchedSelectedProduct.id)) list.unshift(fetchedSelectedProduct);
+    if (fetchedSelectedProduct && !list.some((p) => p.id === fetchedSelectedProduct.id))
+      list.unshift(fetchedSelectedProduct);
     return list;
-  })();
-  const [version, setVersion] = useState(existing?.version ?? "1.0");
-  const [difficulty, setDifficulty] = useState(existing?.difficultyLevel ?? 3);
-  const [minutes, setMinutes] = useState(String(existing?.estimatedLaborMinutes ?? 60));
-  const [steps, setSteps] = useState<string[]>(
-    existing ? existing.preparationSteps.split("\n").filter(Boolean) : [""],
-  );
-  const [ings, setIngs] = useState<IngLine[]>(
-    existing
-      ? init.recipeIngredient
-          .filter((x) => x.recipeId === existing.id)
-          .map((x) => ({
-            key: x.id,
-            ingredientId: x.ingredientId,
-            quantity: String(x.quantity),
-            uomId: x.uomId,
-            notes: x.notes ?? "",
-          }))
-      : [],
-  );
-  const [tools, setTools] = useState<ToolLine[]>(
-    existing
-      ? init.recipeTool
-          .filter((x) => x.recipeId === existing.id)
-          .map((x) => ({ key: x.id, toolId: x.toolId, quantity: x.quantity }))
-      : [],
-  );
-  const [complete, setComplete] = useState(existing?.isComplete ?? false);
-  const [targetMargin, setTargetMargin] = useState(() =>
-    String(Math.round(getProductTargetMargin(init, defaultProductId) * 100)),
-  );
-  const [finalPrice, setFinalPrice] = useState(() =>
-    initialProduct && initialProduct.basePrice > 0 ? String(Math.round(initialProduct.basePrice)) : "",
-  );
-  const [activateProduct, setActivateProduct] = useState(() => initialProduct?.isActive ?? false);
+  }, [searchedProducts, fetchedSelectedProduct]);
 
-  const DRAFT_KEY = "recipe-form-draft";
+  const [version, setVersion] = useState("1.0");
+  const [difficulty, setDifficulty] = useState(3);
+  const [minutes, setMinutes] = useState("60");
+  const [riskBufferPercentage, setRiskBufferPercentage] = useState(() =>
+    String(Math.round((db.riskBufferPercentage ?? 0.1) * 100)),
+  );
+  const [steps, setSteps] = useState<string[]>([""]);
+  const [ings, setIngs] = useState<IngLine[]>([]);
+  const [tools, setTools] = useState<ToolLine[]>([]);
+  const [complete, setComplete] = useState(false);
+  const [targetMargin, setTargetMargin] = useState("40");
+  const [finalPrice, setFinalPrice] = useState("");
+  const [activateProduct, setActivateProduct] = useState(false);
+  const [initialized, setInitialized] = useState(!id);
+  const [resolvedIngredients, setResolvedIngredients] = useState<Record<string, any>>({});
+  const [resolvedTools, setResolvedTools] = useState<Record<string, any>>({});
+
   const restoredRef = useRef(false);
 
+  // Initialize from loaded recipe
+  useEffect(() => {
+    if (!id || !existing || initialized) return;
+    setProductId(existing.productId);
+    setVersion(existing.version ?? "1.0");
+    setDifficulty(existing.difficultyLevel ?? 3);
+    setMinutes(String(existing.estimatedLaborMinutes ?? 60));
+    const pct = Number(existing.riskBufferPercentage ?? db.riskBufferPercentage ?? 0.1);
+    setRiskBufferPercentage(String(Math.round(pct * 10000) / 100));
+    setSteps(
+      existing.preparationSteps ? existing.preparationSteps.split("\n").filter(Boolean) : [""],
+    );
+    setIngs(
+      (existing.ingredients ?? []).map((x: any) => ({
+        key: x.id ?? uid("l"),
+        ingredientId: x.ingredientId,
+        quantity: String(x.quantity ?? ""),
+        uomId: x.uomId ?? "",
+        notes: x.notes ?? "",
+      })),
+    );
+    setTools(
+      (existing.tools ?? []).map((x: any) => ({
+        key: x.id ?? uid("t"),
+        toolId: x.toolId,
+        quantity: Number(x.quantity ?? 1),
+      })),
+    );
+    setComplete(Boolean(existing.isComplete));
+    setTargetMargin(String(Math.round(getProductTargetMargin(db, existing.productId) * 100)));
+    setInitialized(true);
+  }, [id, existing, initialized, db]);
+
+  // Initialize defaults for new recipe when product is known
+  useEffect(() => {
+    if (id) return;
+    if (!productId && defaultProductId) setProductId(defaultProductId);
+  }, [id, productId, defaultProductId]);
+
+  useEffect(() => {
+    if (!productId) return;
+    const p = products.find((x) => x.id === productId) ?? fetchedSelectedProduct;
+    if (!p) return;
+    if (finalPrice === "" && Number(p.basePrice) > 0)
+      setFinalPrice(String(Math.round(Number(p.basePrice))));
+    setTargetMargin((prev) =>
+      prev === "40" ? String(Math.round(getProductTargetMargin(db, productId) * 100)) : prev,
+    );
+    setActivateProduct((prev) => (prev ? prev : Boolean(p.isActive)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [productId, products, fetchedSelectedProduct]);
+
+  // Restore draft when returning from add ingredient/tool
   useEffect(() => {
     if (restoredRef.current) return;
     if (!addedIngredientId && !addedToolId) return;
     try {
       const raw = sessionStorage.getItem(DRAFT_KEY);
       if (!raw) return;
-      const draft = JSON.parse(raw) as {
-        productId?: string;
-        version?: string;
-        difficulty?: number;
-        minutes?: string;
-        steps?: string[];
-        ings?: IngLine[];
-        tools?: ToolLine[];
-        complete?: boolean;
-        targetMargin?: string;
-        finalPrice?: string;
-        activateProduct?: boolean;
-      };
+      const draft = JSON.parse(raw) as any;
       if (draft.productId) setProductId(draft.productId);
       if (draft.version) setVersion(draft.version);
       if (typeof draft.difficulty === "number") setDifficulty(draft.difficulty);
-      if (draft.minutes != null) setMinutes(draft.minutes);
+      if (draft.minutes != null) setMinutes(String(draft.minutes));
+      if (draft.riskBufferPercentage != null)
+        setRiskBufferPercentage(String(draft.riskBufferPercentage));
       if (Array.isArray(draft.steps)) setSteps(draft.steps);
       if (Array.isArray(draft.ings)) setIngs(draft.ings);
       if (Array.isArray(draft.tools)) setTools(draft.tools);
       if (typeof draft.complete === "boolean") setComplete(draft.complete);
-      if (draft.targetMargin != null) setTargetMargin(draft.targetMargin);
-      if (draft.finalPrice != null) setFinalPrice(draft.finalPrice);
+      if (draft.targetMargin != null) setTargetMargin(String(draft.targetMargin));
+      if (draft.finalPrice != null) setFinalPrice(String(draft.finalPrice));
       if (typeof draft.activateProduct === "boolean") setActivateProduct(draft.activateProduct);
+      setInitialized(true);
     } catch {
-      // Ignore invalid draft
+      // ignore
     } finally {
       restoredRef.current = true;
     }
   }, [addedIngredientId, addedToolId]);
 
+  // Persist draft
   useEffect(() => {
     const draft = {
       productId,
       version,
       difficulty,
       minutes,
+      riskBufferPercentage,
       steps,
       ings,
       tools,
@@ -152,8 +204,22 @@ function RecipeForm() {
       activateProduct,
     };
     sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-  }, [productId, version, difficulty, minutes, steps, ings, tools, complete, targetMargin, finalPrice, activateProduct]);
+  }, [
+    productId,
+    version,
+    difficulty,
+    minutes,
+    riskBufferPercentage,
+    steps,
+    ings,
+    tools,
+    complete,
+    targetMargin,
+    finalPrice,
+    activateProduct,
+  ]);
 
+  // Apply added ingredient/tool
   useEffect(() => {
     if (!addedIngredientId && !addedToolId) return;
     if (addedIngredientId) {
@@ -162,7 +228,13 @@ function RecipeForm() {
           ? prev
           : [
               ...prev,
-              { key: uid("l"), ingredientId: addedIngredientId, quantity: "", uomId: "", notes: "" },
+              {
+                key: uid("l"),
+                ingredientId: addedIngredientId,
+                quantity: "",
+                uomId: "",
+                notes: "",
+              },
             ],
       );
     }
@@ -201,20 +273,60 @@ function RecipeForm() {
     .join("\n");
   const completable = canBeComplete(stepText, validIngs.length);
 
-  const liveHpp = calculateHppBreakdown(db, {
-    ingredientLines: validIngs.map((l) => ({
-      id: l.key,
-      ingredientId: l.ingredientId,
-      quantity: Number(l.quantity),
-      uomId: l.uomId,
-      notes: l.notes || null,
-    })),
-    toolLines: tools.filter((t) => t.toolId).map((t) => ({ toolId: t.toolId, quantity: t.quantity })),
-    difficultyLevel: difficulty,
-    estimatedLaborMinutes: Number(minutes) || 0,
-  });
-  const totalHpp = liveHpp.materialCost + liveHpp.laborCost + liveHpp.toolDepreciation;
-  const selectedProduct = products.find((p) => p.id === productId);
+  const ingredientsById = useMemo(() => {
+    const m = new Map<string, HppIngredient>();
+    for (const i of ingredientsQuery.data?.data ?? []) m.set(i.id, i);
+    for (const l of existing?.ingredients ?? [])
+      if (l.ingredient) m.set(l.ingredient.id, l.ingredient as any);
+    for (const i of Object.values(resolvedIngredients)) if (i?.id) m.set(i.id, i);
+    return m;
+  }, [ingredientsQuery.data, existing?.ingredients, resolvedIngredients]);
+
+  const toolsById = useMemo(() => {
+    const m = new Map<string, HppTool>();
+    for (const t of toolsQuery.data?.data ?? []) m.set(t.id, t);
+    for (const l of existing?.tools ?? []) if (l.tool) m.set(l.tool.id, l.tool as any);
+    for (const t of Object.values(resolvedTools)) if (t?.id) m.set(t.id, t);
+    return m;
+  }, [toolsQuery.data, existing?.tools, resolvedTools]);
+
+  const laborRatePerHour = useMemo(() => {
+    const rates = laborRatesQuery.data ?? [];
+    const sorted = [...rates].sort((a, b) =>
+      String(b.effectiveDate ?? "").localeCompare(String(a.effectiveDate ?? "")),
+    );
+    const n = Number(sorted[0]?.ratePerHour);
+    return Number.isFinite(n) ? n : 0;
+  }, [laborRatesQuery.data]);
+
+  const riskBufferDecimal = Math.min(1, Math.max(0, (Number(riskBufferPercentage) || 0) / 100));
+  const liveHpp = useMemo(
+    () =>
+      calculateClientHpp({
+        ings: validIngs,
+        tools,
+        ingredientsById,
+        toolsById,
+        conversions: (uomConversionsQuery.data?.data ?? []) as HppConversion[],
+        laborRatePerHour,
+        difficulty,
+        estimatedLaborMinutes: Number(minutes) || 0,
+        riskBufferPercentage: riskBufferDecimal,
+      }),
+    [
+      validIngs,
+      tools,
+      ingredientsById,
+      toolsById,
+      uomConversionsQuery.data,
+      laborRatePerHour,
+      difficulty,
+      minutes,
+      riskBufferDecimal,
+    ],
+  );
+  const totalHpp = liveHpp.hpp;
+  const selectedProduct = products.find((p) => p.id === productId) ?? fetchedSelectedProduct;
 
   const returnTo = `/recipes/form${
     id
@@ -224,7 +336,9 @@ function RecipeForm() {
         : ""
   }`;
 
-  const save = () => {
+  const isSaving = createRecipe.isPending || updateRecipe.isPending;
+
+  const save = async () => {
     if (!productId) {
       toast.error("Pilih produk");
       return;
@@ -233,79 +347,49 @@ function RecipeForm() {
       toast.error("Resep lengkap wajib punya bahan, jumlah, dan langkah");
       return;
     }
+
+    const payload = {
+      productId,
+      version,
+      preparationSteps: stepText,
+      difficultyLevel: difficulty,
+      estimatedLaborMinutes: String(Number(minutes) || 0),
+      riskBufferPercentage: riskBufferDecimal.toFixed(4),
+      isComplete: complete && completable,
+      ingredients: validIngs.map((l) => ({
+        ingredientId: l.ingredientId,
+        quantity: String(Number(l.quantity)),
+        uomId: l.uomId,
+        notes: l.notes || null,
+      })),
+      tools: tools.filter((t) => t.toolId).map((t) => ({ toolId: t.toolId, quantity: t.quantity })),
+    };
+
     try {
-      const rid = mutate((d) => {
-        const dup = d.recipe.find(
-          (r) => r.productId === productId && r.version === version && r.id !== id,
-        );
-        if (dup) throw new Error(`Versi ${version} sudah ada untuk produk ini`);
-        const rid = id ?? uid("r");
-        const data = {
-          productId,
-          version,
-          preparationSteps: stepText,
-          difficultyLevel: difficulty,
-          estimatedLaborMinutes: Number(minutes) || 0,
-          isComplete: complete && completable,
-          updatedAt: nowIso(),
-        };
-        const r = d.recipe.find((x) => x.id === rid);
-        if (r) Object.assign(r, data);
-        else d.recipe.push({ id: rid, createdAt: nowIso(), ...data });
-        d.recipeIngredient = d.recipeIngredient
-          .filter((x) => x.recipeId !== rid)
-          .concat(
-            validIngs.map((l) => ({
-              id: uid("ri"),
-              recipeId: rid,
-              ingredientId: l.ingredientId,
-              quantity: Number(l.quantity),
-              uomId: l.uomId,
-              notes: l.notes || null,
-            })),
-          );
-        d.recipeTool = d.recipeTool
-          .filter((x) => x.recipeId !== rid)
-          .concat(
-            tools
-              .filter((t) => t.toolId)
-              .map((t) => ({
-                id: uid("rt"),
-                recipeId: rid,
-                toolId: t.toolId,
-                quantity: t.quantity,
-              })),
-          );
-        const prod = d.product.find((p) => p.id === productId);
-        if (prod) {
-          if (finalPrice !== "") prod.basePrice = Number(finalPrice);
-          prod.isActive = activateProduct;
-        }
-        return rid;
-      });
+      const saved = id
+        ? await updateRecipe.mutateAsync({ id, body: payload })
+        : await createRecipe.mutateAsync(payload);
       sessionStorage.removeItem(DRAFT_KEY);
       toast.success("Resep disimpan");
-      nav({ to: "/recipes/$id", params: { id: rid }, replace: true });
+      nav({ to: "/recipes/$id", params: { id: saved.id }, replace: true });
     } catch (e) {
       toast.error((e as Error).message);
     }
   };
 
-  const remove = () => {
+  const remove = async () => {
     if (!id || !confirm("Hapus resep ini?")) return;
-    if (db.production.some((p) => p.recipeId === id)) {
-      toast.error("Resep sudah dipakai produksi, tidak bisa dihapus");
-      return;
+    try {
+      await deleteRecipe.mutateAsync(id);
+      sessionStorage.removeItem(DRAFT_KEY);
+      toast.success("Resep dihapus");
+      nav({ to: "/kitchen", search: { tab: "resep" }, replace: true });
+    } catch (e) {
+      toast.error((e as Error).message);
     }
-    mutate((d) => {
-      d.recipe = d.recipe.filter((r) => r.id !== id);
-      d.recipeIngredient = d.recipeIngredient.filter((x) => x.recipeId !== id);
-      d.recipeTool = d.recipeTool.filter((x) => x.recipeId !== id);
-    });
-    sessionStorage.removeItem(DRAFT_KEY);
-    toast.success("Resep dihapus");
-    nav({ to: "/kitchen", search: { tab: "resep" }, replace: true });
   };
+
+  const loading = Boolean(id) && (isLoadingRecipe || !initialized);
 
   return (
     <AppShell
@@ -313,74 +397,100 @@ function RecipeForm() {
       adminOnly
       title={existing ? "Edit resep" : "Resep baru"}
       bottomBar={
-        <Button className="w-full py-4" onClick={save}>
-          Simpan resep
+        <Button className="w-full py-4" onClick={() => void save()} disabled={isSaving || loading}>
+          {isSaving ? "Menyimpan..." : "Simpan resep"}
         </Button>
       }
     >
-      {() => (
-        <div className="space-y-5 pb-6">
-          <RecipeBasicInfoSection
-            products={products}
-            productId={productId}
-            onProductChange={handleProductChange}
-            version={version}
-            onVersionChange={setVersion}
-            minutes={minutes}
-            onMinutesChange={setMinutes}
-            difficulty={difficulty}
-            onDifficultyChange={setDifficulty}
-            onProductSearch={setProductQ}
-            isSearchingProducts={isSearchingProducts}
-          />
-
-          <RecipeIngredientsSection ings={ings} onChange={setIngs} returnTo={returnTo} />
-
-          <RecipeStepsSection steps={steps} onChange={setSteps} />
-
-          <RecipeToolsSection tools={tools} onChange={setTools} returnTo={returnTo} />
-
-          <RecipePricingPanel
-            productionType={selectedProduct?.productionType ?? ("unit" as ProductionType)}
-            materialCost={liveHpp.materialCost}
-            laborCost={liveHpp.laborCost}
-            toolDepreciation={liveHpp.toolDepreciation}
-            totalHpp={totalHpp}
-            targetMargin={targetMargin}
-            finalPrice={finalPrice}
-            activateProduct={activateProduct}
-            onTargetMarginChange={setTargetMargin}
-            onFinalPriceChange={setFinalPrice}
-            onActivateProductChange={setActivateProduct}
-          />
-
-          <label
-            className={`flex items-center justify-between rounded-xl border bg-card p-4 ${
-              completable ? "" : "opacity-60"
-            }`}
-          >
-            <span>
-              <span className="block text-sm font-semibold">Tandai resep lengkap</span>
-              <span className="text-xs text-muted-foreground">
-                {completable ? "Siap dipakai produksi" : "Isi bahan & langkah dulu"}
-              </span>
-            </span>
-            <input
-              type="checkbox"
-              checked={complete && completable}
-              disabled={!completable}
-              onChange={(e) => setComplete(e.target.checked)}
-              className="h-5 w-5 accent-[var(--accent)]"
+      {() =>
+        loading ? (
+          <div className="py-12 text-center text-sm text-muted-foreground">Memuat resep...</div>
+        ) : (
+          <div className="space-y-5 pb-6">
+            <RecipeBasicInfoSection
+              products={products}
+              productId={productId}
+              onProductChange={handleProductChange}
+              version={version}
+              onVersionChange={setVersion}
+              minutes={minutes}
+              onMinutesChange={setMinutes}
+              riskBufferPercentage={riskBufferPercentage}
+              onRiskBufferPercentageChange={setRiskBufferPercentage}
+              difficulty={difficulty}
+              onDifficultyChange={setDifficulty}
+              onProductSearch={setProductQ}
+              isSearchingProducts={isSearchingProducts}
             />
-          </label>
 
-          {existing && (
-            <button type="button" onClick={remove} className="w-full py-2 text-sm text-destructive">
-              Hapus resep
-            </button>
-          )}
-        </div>
-      )}
+            <RecipeIngredientsSection
+              ings={ings}
+              onChange={setIngs}
+              returnTo={returnTo}
+              onResolvedIngredients={setResolvedIngredients}
+            />
+
+            <RecipeStepsSection steps={steps} onChange={setSteps} />
+
+            <RecipeToolsSection
+              tools={tools}
+              onChange={setTools}
+              returnTo={returnTo}
+              onResolvedTools={setResolvedTools}
+            />
+
+            <RecipePricingPanel
+              productionType={selectedProduct?.productionType ?? ("unit" as ProductionType)}
+              materialCost={liveHpp.materialCost}
+              laborCost={liveHpp.laborCost}
+              toolDepreciation={liveHpp.toolDepreciation}
+              riskBuffer={liveHpp.riskBuffer}
+              totalHpp={totalHpp}
+              complexityMultiplier={liveHpp.complexityMultiplier}
+              difficultyLevel={difficulty}
+              estimatedLaborMinutes={Number(minutes) || 0}
+              laborRatePerHour={laborRatePerHour}
+              riskBufferPercentage={riskBufferDecimal}
+              targetMargin={targetMargin}
+              finalPrice={finalPrice}
+              activateProduct={activateProduct}
+              onTargetMarginChange={setTargetMargin}
+              onFinalPriceChange={setFinalPrice}
+              onActivateProductChange={setActivateProduct}
+            />
+
+            <label
+              className={`flex items-center justify-between rounded-xl border bg-card p-4 ${
+                completable ? "" : "opacity-60"
+              }`}
+            >
+              <span>
+                <span className="block text-sm font-semibold">Tandai resep lengkap</span>
+                <span className="text-xs text-muted-foreground">
+                  {completable ? "Siap dipakai produksi" : "Isi bahan & langkah dulu"}
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={complete && completable}
+                disabled={!completable}
+                onChange={(e) => setComplete(e.target.checked)}
+                className="h-5 w-5 accent-[var(--accent)]"
+              />
+            </label>
+
+            {existing && (
+              <button
+                type="button"
+                onClick={() => void remove()}
+                className="w-full py-2 text-sm text-destructive"
+              >
+                Hapus resep
+              </button>
+            )}
+          </div>
+        )
+      }
     </AppShell>
   );
 }

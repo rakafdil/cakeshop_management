@@ -18,11 +18,12 @@ interface RecipeToolsSectionProps {
   tools: ToolLine[];
   onChange: (next: ToolLine[]) => void;
   returnTo?: string;
+  onResolvedTools?: (byId: Record<string, any>) => void;
 }
 
-export function RecipeToolsSection({ tools, onChange, returnTo }: RecipeToolsSectionProps) {
+export function RecipeToolsSection({ tools, onChange, returnTo, onResolvedTools }: RecipeToolsSectionProps) {
   const [toolQ, setToolQ] = useState("");
-  const [knownTools, setKnownTools] = useState<Record<string, { id: string; name: string }>>({});
+  const [knownTools, setKnownTools] = useState<Record<string, any>>({});
   const toolsQuery = useTools({ pageSize: 5, q: toolQ || undefined });
   const apiTools = toolsQuery.data?.data ?? [];
 
@@ -30,7 +31,7 @@ export function RecipeToolsSection({ tools, onChange, returnTo }: RecipeToolsSec
     if (apiTools.length === 0) return;
     setKnownTools((prev) => {
       const next = { ...prev };
-      for (const t of apiTools) next[t.id] = { id: t.id, name: t.name };
+      for (const t of apiTools) next[t.id] = t;
       return next;
     });
   }, [apiTools]);
@@ -43,7 +44,7 @@ export function RecipeToolsSection({ tools, onChange, returnTo }: RecipeToolsSec
       if (cancelled) return;
       setKnownTools((prev) => {
         const next = { ...prev };
-        for (const row of rows) if (row) next[row.id] = { id: row.id, name: row.name };
+        for (const row of rows) if (row) next[row.id] = row;
         return next;
       });
     });
@@ -51,6 +52,10 @@ export function RecipeToolsSection({ tools, onChange, returnTo }: RecipeToolsSec
       cancelled = true;
     };
   }, [tools, knownTools]);
+
+  useEffect(() => {
+    onResolvedTools?.(knownTools);
+  }, [knownTools, onResolvedTools]);
 
   useEffect(() => {
     if (toolsQuery.error) {

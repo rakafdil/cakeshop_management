@@ -1,10 +1,11 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { CalendarDays, ChevronRight, LogOut, Megaphone, Plus, RotateCcw, Users, Wrench } from "lucide-react";
-import { useState } from "react";
+import { CalendarDays, ChevronRight, Clock, LogOut, Megaphone, Plus, RotateCcw, Users } from "lucide-react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AppShell, Badge, Button, Card, Chip, Field, SectionTitle, Sheet, inputCls, meta } from "@/components/app-shell";
+import { useCreateLaborRate, useLaborRates } from "@/hooks/use-labor-rates";
 import { contentStatusLabel, dateFmt, rupiah } from "@/lib/db/labels";
-import { currentLaborRate, nowIso, today, uid } from "@/lib/db/logic";
+import { nowIso, today, uid } from "@/lib/db/logic";
 import { logout, mutate, resetDb, useDb } from "@/lib/db/store";
 import type { ContentStatus, UserRole } from "@/lib/db/types";
 
@@ -13,7 +14,7 @@ export const Route = createFileRoute("/more")({
   component: More,
 });
 
-type SheetKind = null | "customer" | "content" | "tool" | "labor" | "user";
+type SheetKind = null | "customer" | "content" | "labor" | "user";
 
 function More() {
   const db = useDb();
@@ -24,6 +25,15 @@ function More() {
   const open = (k: SheetKind, init: Record<string, string> = {}) => { setForm(init); setSheet(k); };
   const close = () => setSheet(null);
   const req = (...keys: string[]) => keys.every((k) => (form[k] ?? "").trim());
+
+  const laborRatesQuery = useLaborRates({ page: 1, pageSize: 20 });
+  const createLaborRate = useCreateLaborRate();
+  const currentRatePerHour = useMemo(() => {
+    const rates = laborRatesQuery.data?.data ?? [];
+    const sorted = [...rates].sort((a, b) => String(b.effectiveDate ?? "").localeCompare(String(a.effectiveDate ?? "")));
+    const n = Number(sorted[0]?.ratePerHour);
+    return Number.isFinite(n) ? n : 0;
+  }, [laborRatesQuery.data]);
 
   return (
     <AppShell title="Lainnya">
@@ -94,20 +104,23 @@ function More() {
                   ))}
                 </div>
 
-                <SectionTitle action={<button onClick={() => open("tool")} className="flex items-center gap-1 text-sm font-medium text-accent"><Plus className="h-4 w-4" />Tambah</button>}>
-                  <span className="flex items-center gap-2"><Wrench className="h-4 w-4" />Alat & tarif</span>
-                </SectionTitle>
-                <Card className="divide-y p-0">
-                  {db.tool.map((t) => (
-                    <div key={t.id} className="flex justify-between p-3.5 text-sm">
-                      <span>{t.name}</span><span className="text-muted-foreground">{rupiah(t.purchaseCost / t.usefulLife)}/pakai</span>
+                <SectionTitle>Pengaturan produksi</SectionTitle>
+                <Card className="p-0">
+                  <button
+                    onClick={() => open("labor", { rate: currentRatePerHour ? String(currentRatePerHour) : "", date: today() })}
+                    className="flex w-full items-center gap-3 p-4 text-left"
+                  >
+                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-secondary">
+                      <Clock className="h-4 w-4 text-muted-foreground" />
                     </div>
-                  ))}
-                  <button onClick={() => open("labor", { rate: String(currentLaborRate(db)), date: today() })} className="flex w-full justify-between p-3.5 text-sm">
-                    <span className="font-medium">Tarif tenaga kerja</span><span className="text-accent">{rupiah(currentLaborRate(db))}/jam</span>
-                  </button>
-                  <button onClick={() => open("labor", { risk: String(Math.round(db.riskBufferPercentage * 100)), mode: "risk" })} className="flex w-full justify-between p-3.5 text-sm">
-                    <span className="font-medium">Buffer risiko gagal</span><span className="text-accent">{Math.round(db.riskBufferPercentage * 100)}%</span>
+                    <div className="flex-1">
+                      <p className="text-sm font-semibold">Tarif tenaga kerja</p>
+                      <p className="text-xs text-muted-foreground">Dipakai untuk kalkulasi HPP resep</p>
+                    </div>
+                    <span className="text-sm font-semibold text-accent">
+                      {laborRatesQuery.isLoading ? "..." : `${rupiah(currentRatePerHour)}/jam`}
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-muted-foreground" />
                   </button>
                 </Card>
 
@@ -158,40 +171,25 @@ function More() {
               </div>
             </Sheet>
 
-            <Sheet open={sheet === "tool"} onClose={close} title="Alat baru">
+            <Sheet open={sheet === "labor"} onClose={close} title="Tarif tenaga kerja">
               <div className="space-y-3">
-                <input className={inputCls} placeholder="Nama alat *" value={form["name"] ?? ""} onChange={(e) => set("name", e.target.value)} />
-                <Field label="Harga beli"><input type="number" className={inputCls} value={form["cost"] ?? ""} onChange={(e) => set("cost", e.target.value)} /></Field>
-                <Field label="Perkiraan umur pakai (kali)" hint="Dipakai untuk menghitung penyusutan per penggunaan."><input type="number" className={inputCls} value={form["life"] ?? ""} onChange={(e) => set("life", e.target.value)} /></Field>
-                <Button className="w-full" onClick={() => {
-                  if (!req("name") || !(Number(form["cost"]) >= 0) || !(Number(form["life"]) > 0)) { toast.error("Lengkapi data alat"); return; }
-                  mutate((d) => { d.tool.push({ id: uid("t"), name: form["name"]!, purchaseCost: Number(form["cost"]), usefulLife: Number(form["life"]) }); });
-                  toast.success("Alat ditambahkan"); close();
-                }}>Simpan</Button>
-              </div>
-            </Sheet>
-
-            <Sheet open={sheet === "labor"} onClose={close} title={form["mode"] === "risk" ? "Buffer risiko" : "Tarif tenaga kerja"}>
-              <div className="space-y-3">
-                {form["mode"] === "risk" ? (
-                  <Field label="Persentase buffer (%)"><input type="number" className={inputCls} value={form["risk"] ?? ""} onChange={(e) => set("risk", e.target.value)} /></Field>
-                ) : (
-                  <>
-                    <Field label="Tarif per jam"><input type="number" className={inputCls} value={form["rate"] ?? ""} onChange={(e) => set("rate", e.target.value)} /></Field>
-                    <Field label="Berlaku mulai"><input type="date" className={inputCls} value={form["date"] ?? ""} onChange={(e) => set("date", e.target.value)} /></Field>
-                  </>
-                )}
-                <Button className="w-full" onClick={() => {
-                  if (form["mode"] === "risk") {
-                    const r = Number(form["risk"]);
-                    if (!(r >= 0 && r < 100)) { toast.error("0–99%"); return; }
-                    mutate((d) => { d.riskBufferPercentage = r / 100; });
-                  } else {
-                    if (!(Number(form["rate"]) >= 0) || !form["date"]) { toast.error("Lengkapi tarif"); return; }
-                    mutate((d) => { d.laborRate.push({ id: uid("lr"), ratePerHour: Number(form["rate"]), effectiveDate: form["date"]! }); });
+                <Field label="Tarif per jam">
+                  <input type="number" className={inputCls} value={form["rate"] ?? ""} onChange={(e) => set("rate", e.target.value)} />
+                </Field>
+                <Field label="Berlaku mulai">
+                  <input type="date" className={inputCls} value={form["date"] ?? ""} onChange={(e) => set("date", e.target.value)} />
+                </Field>
+                <Button className="w-full" disabled={createLaborRate.isPending} onClick={async () => {
+                  const rate = Number(form["rate"]);
+                  if (!(rate >= 0) || !form["date"]) { toast.error("Lengkapi tarif"); return; }
+                  try {
+                    await createLaborRate.mutateAsync({ ratePerHour: String(rate), effectiveDate: form["date"]! });
+                    toast.success("Tarif disimpan");
+                    close();
+                  } catch (e) {
+                    toast.error((e as Error).message);
                   }
-                  toast.success("Disimpan — HPP dihitung ulang"); close();
-                }}>Simpan</Button>
+                }}>{createLaborRate.isPending ? "Menyimpan..." : "Simpan"}</Button>
               </div>
             </Sheet>
 

@@ -35,7 +35,7 @@ import {
   UpdateUomConversionSchema,
   UpdateUomSchema,
 } from "@bakery/shared-schemas";
-import type { CreateProductDto, UpdateProductDto } from "@bakery/shared-schemas";
+import type { CreateProductDto, CreateRecipeDto, UpdateProductDto, UpdateRecipeDto } from "@bakery/shared-schemas";
 import { autoCrud } from "../../lib/crud";
 import { badRequest, notFound, unimplemented } from "../../lib/errors";
 import { getProductImage, uploadProductImage } from "../../lib/storage";
@@ -46,6 +46,13 @@ import {
   listProducts,
   updateProduct,
 } from "./product.service";
+import {
+  createRecipe,
+  deleteRecipe,
+  getRecipeDetail,
+  listRecipes,
+  updateRecipe,
+} from "./recipe.service";
 import { zValid } from "../../lib/validators";
 import { authenticate, type AppEnv } from "../../middleware/auth";
 import {
@@ -145,14 +152,51 @@ export const categoriesRoutes = autoCrud({
   searchColumns: [productCategory.name],
 });
 
-export const recipesRoutes = autoCrud({
-  label: "recipes",
-  table: recipe,
-  createSchema: CreateRecipeSchema,
-  updateSchema: UpdateRecipeSchema,
-  responseSchema: RecipeResponseSchema,
-  idColumn: recipe.id,
-  middleware: [authenticate],
+export const recipesRoutes = new Hono<AppEnv>();
+recipesRoutes.use("*", authenticate);
+
+recipesRoutes.get("/", async (c) => {
+  const page = Math.max(1, Number(c.req.query("page") ?? 1));
+  const pageSize = Math.min(100, Math.max(1, Number(c.req.query("pageSize") ?? 20)));
+  const productId = c.req.query("productId")?.trim();
+  const q = c.req.query("q")?.trim();
+  const result = await listRecipes({
+    page,
+    pageSize,
+    ...(productId ? { productId } : {}),
+    ...(q ? { q } : {}),
+  });
+  return c.json(result);
+});
+
+recipesRoutes.get("/:id", zValid("param", idParamSchema), async (c) => {
+  const { id } = c.req.valid("param" as never) as { id: string };
+  const data = await getRecipeDetail(id);
+  return c.json({ data });
+});
+
+recipesRoutes.post("/", zValid("json", CreateRecipeSchema), async (c) => {
+  const body = c.req.valid("json" as never) as CreateRecipeDto;
+  const data = await createRecipe(body);
+  return c.json({ data }, 201);
+});
+
+recipesRoutes.patch(
+  "/:id",
+  zValid("param", idParamSchema),
+  zValid("json", UpdateRecipeSchema),
+  async (c) => {
+    const { id } = c.req.valid("param" as never) as { id: string };
+    const body = c.req.valid("json" as never) as UpdateRecipeDto;
+    const data = await updateRecipe(id, body);
+    return c.json({ data });
+  },
+);
+
+recipesRoutes.delete("/:id", zValid("param", idParamSchema), async (c) => {
+  const { id } = c.req.valid("param" as never) as { id: string };
+  await deleteRecipe(id);
+  return c.body(null, 204);
 });
 
 export const ingredientsRoutes = autoCrud({

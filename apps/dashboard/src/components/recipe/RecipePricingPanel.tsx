@@ -1,4 +1,5 @@
 import { Card, Field, Row, inputCls } from "@/components/app-shell";
+import { HppBreakdownDialog } from "@/components/recipe/HppBreakdownDialog";
 import { rupiah } from "@/lib/db/labels";
 import { recommendedPrice } from "@/lib/db/logic";
 import type { ProductionType } from "@/lib/db/types";
@@ -8,9 +9,15 @@ interface RecipePricingPanelProps {
   materialCost: number;
   laborCost: number;
   toolDepreciation: number;
-  totalHpp: number; // baselineCost hasil penjumlahan bahan + tenaga + alat
-  targetMargin: string; // persentase string, mis. "40"
-  finalPrice: string; // nilai basePrice produk yang akan disimpan
+  riskBuffer: number;
+  totalHpp: number; // HPP termasuk risk buffer
+  complexityMultiplier: number;
+  difficultyLevel: number;
+  estimatedLaborMinutes: number;
+  laborRatePerHour: number;
+  riskBufferPercentage: number; // decimal 0..1
+  targetMargin: string;
+  finalPrice: string;
   activateProduct: boolean;
   onTargetMarginChange: (nextMargin: string) => void;
   onFinalPriceChange: (digits: string) => void;
@@ -28,7 +35,13 @@ export function RecipePricingPanel({
   materialCost,
   laborCost,
   toolDepreciation,
+  riskBuffer,
   totalHpp,
+  complexityMultiplier,
+  difficultyLevel,
+  estimatedLaborMinutes,
+  laborRatePerHour,
+  riskBufferPercentage,
   targetMargin,
   finalPrice,
   activateProduct,
@@ -49,13 +62,29 @@ export function RecipePricingPanel({
 
   return (
     <Card className="space-y-4 bg-secondary/50">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Kalkulasi Modal (HPP) & Harga Jual ({unitLabel})
-        </p>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Dihitung otomatis dari harga standar bahan, depresiasi alat, dan estimasi waktu kerja.
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Kalkulasi Modal (HPP) & Harga Jual ({unitLabel})
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Dihitung otomatis dari harga standar bahan, depresiasi alat, dan estimasi waktu kerja.
+          </p>
+        </div>
+        <HppBreakdownDialog
+          productionType={productionType}
+          materialCost={materialCost}
+          laborCost={laborCost}
+          toolDepreciation={toolDepreciation}
+          riskBuffer={riskBuffer}
+          hpp={totalHpp}
+          complexityMultiplier={complexityMultiplier}
+          difficultyLevel={difficultyLevel}
+          estimatedLaborMinutes={estimatedLaborMinutes}
+          laborRatePerHour={laborRatePerHour}
+          riskBufferPercentage={riskBufferPercentage}
+          targetMarginPercent={isValidMargin ? marginNum : undefined}
+        />
       </div>
 
       {/* Rincian Baseline HPP dari Resep */}
@@ -63,6 +92,7 @@ export function RecipePricingPanel({
         <Row l="Modal bahan baku" v={rupiah(materialCost)} />
         <Row l="Estimasi tenaga kerja" v={rupiah(laborCost)} />
         <Row l="Depresiasi alat" v={rupiah(toolDepreciation)} />
+        <Row l="Buffer risiko" v={rupiah(riskBuffer)} />
         <div className="border-t pt-1.5">
           <Row l={`Total HPP (${unitLabel})`} v={rupiah(totalHpp)} bold />
         </div>

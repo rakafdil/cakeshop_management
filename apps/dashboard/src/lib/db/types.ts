@@ -91,6 +91,7 @@ export type Recipe = {
   preparationSteps: string;
   difficultyLevel: number;
   estimatedLaborMinutes: number;
+  riskBufferPercentage: number; // decimal 0..1
   isComplete: boolean;
   createdAt: string;
   updatedAt: string;

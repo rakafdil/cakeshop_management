@@ -9,6 +9,8 @@ interface RecipeBasicInfoSectionProps {
   onVersionChange: (version: string) => void;
   minutes: string;
   onMinutesChange: (minutes: string) => void;
+  riskBufferPercentage: string;
+  onRiskBufferPercentageChange: (value: string) => void;
   difficulty: number;
   onDifficultyChange: (difficulty: number) => void;
   onProductSearch?: (q: string) => void;
@@ -23,6 +25,8 @@ export function RecipeBasicInfoSection({
   onVersionChange,
   minutes,
   onMinutesChange,
+  riskBufferPercentage,
+  onRiskBufferPercentageChange,
   difficulty,
   onDifficultyChange,
   onProductSearch,
@@ -43,7 +47,7 @@ export function RecipeBasicInfoSection({
         />
       </Field>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-3 gap-3 items-end">
         <Field label="Versi">
           <input
             value={version}
@@ -51,13 +55,35 @@ export function RecipeBasicInfoSection({
             className={inputCls}
           />
         </Field>
-        <Field label="Waktu kerja (menit)">
-          <input
-            type="number"
-            value={minutes}
-            onChange={(e) => onMinutesChange(e.target.value)}
-            className={inputCls}
-          />
+        <Field label="Waktu kerja">
+          <div className="relative">
+            <input
+              type="number"
+              value={minutes}
+              onChange={(e) => onMinutesChange(e.target.value)}
+              className={`${inputCls} pr-14`}
+            />
+            <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
+              menit
+            </span>
+          </div>
+        </Field>
+        <Field label="Risiko Gagal">
+          <div className="relative">
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step="any"
+              value={riskBufferPercentage}
+              onChange={(e) => onRiskBufferPercentageChange(e.target.value)}
+              className={`${inputCls} pr-10`}
+              placeholder="10"
+            />
+            <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
+              %
+            </span>
+          </div>
         </Field>
       </div>
 

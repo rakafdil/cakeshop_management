@@ -20,9 +20,10 @@ interface RecipeIngredientsSectionProps {
   ings: IngLine[];
   onChange: (next: IngLine[]) => void;
   returnTo?: string;
+  onResolvedIngredients?: (byId: Record<string, any>) => void;
 }
 
-export function RecipeIngredientsSection({ ings, onChange, returnTo }: RecipeIngredientsSectionProps) {
+export function RecipeIngredientsSection({ ings, onChange, returnTo, onResolvedIngredients }: RecipeIngredientsSectionProps) {
   const [ingredientQ, setIngredientQ] = useState("");
   const [knownIngredients, setKnownIngredients] = useState<Record<string, any>>({});
   const ingredientsQuery = useIngredients({ pageSize: 5, q: ingredientQ || undefined });
@@ -41,6 +42,10 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo }: RecipeIng
   }, [ingredients]);
 
   const allKnownIngredients = useMemo(() => Object.values(knownIngredients), [knownIngredients]);
+
+  useEffect(() => {
+    onResolvedIngredients?.(knownIngredients);
+  }, [knownIngredients, onResolvedIngredients]);
 
   useEffect(() => {
     const missing = ings.map((l) => l.ingredientId).filter((id) => id && !knownIngredients[id]);
@@ -81,10 +86,19 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo }: RecipeIng
       if (compat.length === 0) return l;
       if (compat.some((u) => u.id === l.uomId)) return l;
       changed = true;
-      return { ...l, uomId: compat[0]!.id };
+      const ing = knownIngredients[l.ingredientId] ?? ingredients.find((i) => i.id === l.ingredientId);
+      const preferred = ing?.purchaseUomId && compat.some((u) => u.id === ing.purchaseUomId) ? ing.purchaseUomId : compat[0]!.id;
+      return { ...l, uomId: preferred };
     });
     if (changed) onChange(next);
-  }, [ings, ingredients, uoms, onChange]);
+  }, [ings, ingredients, uoms, knownIngredients, onChange]);
+
+  const defaultUomId = (ingredientId: string) => {
+    const ing = knownIngredients[ingredientId] ?? ingredients.find((i) => i.id === ingredientId);
+    const compat = compatibleUoms(ingredientId);
+    if (ing?.purchaseUomId && compat.some((u) => u.id === ing.purchaseUomId)) return ing.purchaseUomId;
+    return compat[0]?.id ?? uoms[0]?.id ?? "";
+  };
 
   const addExistingLine = () => {
     const first = ingredients[0];
@@ -94,7 +108,7 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo }: RecipeIng
         key: uid("l"),
         ingredientId: first?.id ?? "",
         quantity: "",
-        uomId: compatibleUoms(first?.id ?? "")[0]?.id ?? uoms[0]?.id ?? "g",
+        uomId: first?.id ? defaultUomId(first.id) : (uoms[0]?.id ?? ""),
         notes: "",
       },
     ]);
@@ -172,7 +186,7 @@ export function RecipeIngredientsSection({ ings, onChange, returnTo }: RecipeIng
                   onChange={(nextIngredientId) =>
                     updateLine(l.key, {
                       ingredientId: nextIngredientId,
-                      uomId: compatibleUoms(nextIngredientId)[0]?.id ?? l.uomId,
+                      uomId: defaultUomId(nextIngredientId) || l.uomId,
                     })
                   }
                 />

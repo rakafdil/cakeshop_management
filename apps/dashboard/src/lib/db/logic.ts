@@ -74,6 +74,8 @@ export function calculateHppBreakdown(
     toolLines: { toolId: string; quantity: number }[];
     difficultyLevel: number;
     estimatedLaborMinutes: number;
+    /** Decimal 0..1. If omitted, falls back to global db.riskBufferPercentage. */
+    riskBufferPercentage?: number;
   },
 ): HppBreakdown {
   const lines = params.ingredientLines
@@ -94,7 +96,10 @@ export function calculateHppBreakdown(
   }, 0);
   const cm = complexityMultiplier(params.difficultyLevel);
   const base = (materialCost + laborCost + toolDepreciation) * cm;
-  const riskBuffer = base * db.riskBufferPercentage;
+  const riskPct = Number.isFinite(params.riskBufferPercentage)
+    ? Math.min(1, Math.max(0, Number(params.riskBufferPercentage)))
+    : db.riskBufferPercentage;
+  const riskBuffer = base * riskPct;
   return { lines, materialCost, laborCost, toolDepreciation, complexityMultiplier: cm, riskBuffer, hpp: Math.round(base + riskBuffer) };
 }
 
@@ -109,6 +114,7 @@ export function recipeCost(db: Db, recipeId: string) {
     toolLines,
     difficultyLevel: recipe.difficultyLevel,
     estimatedLaborMinutes: recipe.estimatedLaborMinutes,
+    riskBufferPercentage: recipe.riskBufferPercentage,
   });
 }
 

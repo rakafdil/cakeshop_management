@@ -68,13 +68,13 @@ export const seed: Db = {
     { id: "ph9", ingredientId: "i7", price: 180000, previousPrice: null, changedAt: t("2026-08-01") },
   ],
   recipe: [
-    { id: "r1", productId: "p1", version: "1.0", difficultyLevel: 5, estimatedLaborMinutes: 180, isComplete: true, createdAt: t("2026-08-01"), updatedAt: t("2026-08-01"),
+    { id: "r1", productId: "p1", version: "1.0", difficultyLevel: 5, estimatedLaborMinutes: 180, riskBufferPercentage: 0.1, isComplete: true, createdAt: t("2026-08-01"), updatedAt: t("2026-08-01"),
       preparationSteps: "Uleni adonan dasar, istirahatkan semalam di kulkas.\nLaminasi butter dengan 3 kali lipatan tunggal.\nGilas 4mm, potong segitiga, lalu gulung.\nProofing 2–3 jam di suhu 26°C.\nOles telur, panggang 190°C selama 18 menit." },
-    { id: "r2", productId: "p2", version: "1.0", difficultyLevel: 2, estimatedLaborMinutes: 90, isComplete: true, createdAt: t("2026-08-01"), updatedAt: t("2026-08-01"),
+    { id: "r2", productId: "p2", version: "1.0", difficultyLevel: 2, estimatedLaborMinutes: 90, riskBufferPercentage: 0.1, isComplete: true, createdAt: t("2026-08-01"), updatedAt: t("2026-08-01"),
       preparationSteps: "Buat adonan roti manis.\nGilas, olesi butter, gula, dan kayu manis, lalu gulung.\nPotong 12 bagian, proofing 1 jam.\nPanggang 180°C 22 menit, beri glaze." },
-    { id: "r3", productId: "p3", version: "1.0", difficultyLevel: 4, estimatedLaborMinutes: 300, isComplete: true, createdAt: t("2026-08-01"), updatedAt: t("2026-08-01"),
+    { id: "r3", productId: "p3", version: "1.0", difficultyLevel: 4, estimatedLaborMinutes: 300, riskBufferPercentage: 0.1, isComplete: true, createdAt: t("2026-08-01"), updatedAt: t("2026-08-01"),
       preparationSteps: "Panggang sponge dan dinginkan.\nKocok cream hingga stiff peak.\nSusun layer dengan isian.\nCrumb coat, dinginkan 30 menit.\nFinal coat & dekorasi sesuai brief." },
-    { id: "r4", productId: "p4", version: "0.1", difficultyLevel: 1, estimatedLaborMinutes: 45, isComplete: false, createdAt: t("2026-10-20"), updatedAt: t("2026-10-20"),
+    { id: "r4", productId: "p4", version: "0.1", difficultyLevel: 1, estimatedLaborMinutes: 45, riskBufferPercentage: 0.1, isComplete: false, createdAt: t("2026-10-20"), updatedAt: t("2026-10-20"),
       preparationSteps: "" },
   ],
   recipeIngredient: [

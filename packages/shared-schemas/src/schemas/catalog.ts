@@ -192,27 +192,6 @@ export const IngredientPriceHistoryQuerySchema = paginationSchema.pick({
 
 export const RecipeSchema = createSelectSchema(recipe);
 
-// Body: { productId, version, preparationSteps, difficultyLevel,
-//         estimatedLaborMinutes, isComplete }
-// version unik per product -> pelanggaran dikembalikan 409 CONFLICT oleh service.
-export const CreateRecipeSchema = createInsertSchema(recipe, {
-  productId: () => uuidField("Product ID"),
-  difficultyLevel: (s) =>
-    s
-      .min(1, "Tingkat kesulitan minimal 1")
-      .max(5, "Tingkat kesulitan maksimal 5"),
-  estimatedLaborMinutes: () => decimalString("Estimasi waktu kerja"),
-}).pick({
-  productId: true,
-  version: true,
-  preparationSteps: true,
-  difficultyLevel: true,
-  estimatedLaborMinutes: true,
-  isComplete: true,
-});
-
-export const UpdateRecipeSchema = CreateRecipeSchema.partial();
-
 export const RecipeIngredientSchema = createSelectSchema(recipeIngredient);
 export const RecipeToolSchema = createSelectSchema(recipeTool);
 export const RecipeImageSchema = createSelectSchema(recipeImage);
@@ -241,6 +220,38 @@ export const CreateRecipeImageInputSchema = z.object({
   caption: z.string().trim().optional().nullable(),
 });
 
+// Body: { productId, version, preparationSteps, difficultyLevel,
+//         estimatedLaborMinutes, isComplete }
+// version unik per product -> pelanggaran dikembalikan 409 CONFLICT oleh service.
+export const CreateRecipeSchema = createInsertSchema(recipe, {
+  productId: () => uuidField("Product ID"),
+  difficultyLevel: (s) =>
+    s
+      .min(1, "Tingkat kesulitan minimal 1")
+      .max(5, "Tingkat kesulitan maksimal 5"),
+  estimatedLaborMinutes: () => decimalString("Estimasi waktu kerja"),
+})
+  .pick({
+    productId: true,
+    version: true,
+    preparationSteps: true,
+    difficultyLevel: true,
+    estimatedLaborMinutes: true,
+    isComplete: true,
+  })
+  .extend({
+    // Decimal 0..1, sent by FE; used for HPP calculation and stored in product_cost.
+    riskBufferPercentage: z
+      .string()
+      .regex(/^\d+(\.\d+)?$/, "Risk buffer harus berupa angka desimal")
+      .optional(),
+    ingredients: z.array(CreateRecipeIngredientInputSchema).optional(),
+    tools: z.array(CreateRecipeToolInputSchema).optional(),
+    images: z.array(CreateRecipeImageInputSchema).optional(),
+  });
+
+export const UpdateRecipeSchema = CreateRecipeSchema.partial();
+
 // GET /api/recipes/:id/ingredients (JOIN ingredient, uom)
 export const RecipeIngredientDetailSchema = RecipeIngredientSchema.extend({
   ingredient: IngredientSchema,
@@ -254,6 +265,7 @@ export const RecipeToolDetailSchema = RecipeToolSchema.extend({
 
 // GET /api/recipes/:id -> recipe + child relation
 export const RecipeDetailSchema = RecipeSchema.extend({
+  riskBufferPercentage: z.string().optional(),
   ingredients: z.array(RecipeIngredientDetailSchema),
   tools: z.array(RecipeToolDetailSchema),
   images: z.array(RecipeImageSchema),

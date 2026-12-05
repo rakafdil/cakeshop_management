@@ -16,6 +16,7 @@ $$\text{Material Cost} = \sum \left( \frac{\text{Qty Resep}}{\text{Faktor Konver
 
 * **Gunakan harga standar, bukan harga diskon:** Pakai `standardReferencePrice` dari tabel `ingredient` agar HPP tidak turun-naik hanya karena kamu kebetulan dapat voucher promo saat belanja (`actualPurchasePrice`).
 
+* **Harga bahan baru di live preview:** Sebelum item AI disimpan ke inventori, total harga kemasan dibagi isi kemasan untuk mendapatkan harga per satuan beli. Satuan resep lalu dikonversi ke satuan beli bila faktor konversinya tersedia.
 
 * **Konversi satuan otomatis:** Bagi takaran resep (misal `250 gram`) dengan `conversionFactor` dari `uom_conversion` (misal `1000` untuk `kg` ke `gram`) sebelum dikalikan harga beli per `kg`.
 

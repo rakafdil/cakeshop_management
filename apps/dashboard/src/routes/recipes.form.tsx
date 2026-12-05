@@ -185,6 +185,16 @@ function RecipeForm() {
           aiConfidence: i?.confidence ?? i?.priceEstimate?.confidence,
           standardReferencePrice:
             i?.priceEstimate?.type === "ingredient" ? String(i.priceEstimate.suggestedPriceTotal ?? "") : undefined,
+          standardPurchaseQty:
+            i?.priceEstimate?.type === "ingredient" ? String(i.priceEstimate.suggestedPriceQty ?? "1") : undefined,
+          purchaseUomId:
+            allUoms.find((u: any) => {
+              const symbol = i?.priceEstimate?.suggestedUomSymbol;
+              return symbol && (String(u.symbol).toLowerCase() === String(symbol).trim().toLowerCase() ||
+                String(u.name).toLowerCase() === String(symbol).trim().toLowerCase());
+            })?.id,
+          purchaseUomSymbol:
+            i?.priceEstimate?.type === "ingredient" ? String(i.priceEstimate.suggestedUomSymbol ?? "") : undefined,
           ...(i?.uomConversion?.factor
             ? {
                 uomConversion: {
@@ -422,38 +432,56 @@ function RecipeForm() {
   }, [laborRatesQuery.data]);
 
   const riskBufferDecimal = Math.min(1, Math.max(0, (Number(riskBufferPercentage) || 0) / 100));
-  const hppIngs = validIngs.filter((l) => l.ingredientId && l.uomId);
-  const hppTools = tools.filter((t) => t.toolId);
+  const hppIngs = ings
+    .filter((l) => (l.ingredientId || l.ingredientName?.trim()) && Number(l.quantity) > 0)
+    .map((l) => ({
+      ...(l.ingredientId ? { ingredientId: l.ingredientId } : {}),
+      key: l.key,
+      quantity: l.quantity,
+      uomId:
+        l.uomId ||
+        uomsQuery.data?.data?.find(
+          (u: any) =>
+            u.symbol.toLowerCase() === l.uomSymbol?.trim().toLowerCase() ||
+            u.name.toLowerCase() === l.uomSymbol?.trim().toLowerCase(),
+        )?.id ||
+        l.purchaseUomId ||
+        "",
+      ...(l.purchaseUomId || l.uomConversion?.toUomId || l.uomId
+        ? { purchaseUomId: l.purchaseUomId || l.uomConversion?.toUomId || l.uomId }
+        : {}),
+      ...(l.standardReferencePrice ? { standardReferencePrice: l.standardReferencePrice } : {}),
+      ...(l.standardPurchaseQty ? { standardPurchaseQty: l.standardPurchaseQty } : {}),
+      ...(l.uomConversion?.factor
+        ? {
+            uomConversion: {
+              ...(l.uomConversion.fromUomId ? { fromUomId: l.uomConversion.fromUomId } : {}),
+              ...(l.uomConversion.toUomId ? { toUomId: l.uomConversion.toUomId } : {}),
+              factor: l.uomConversion.factor,
+            },
+          }
+        : {}),
+    }));
+  const hppTools = tools.map((t) => ({
+    ...(t.toolId ? { toolId: t.toolId } : {}),
+    ...(t.purchaseCost ? { purchaseCost: t.purchaseCost } : {}),
+    ...(t.usefulLife ? { usefulLife: t.usefulLife } : {}),
+    quantity: t.quantity,
+  }));
   const liveHpp = useMemo(
-    () => {
-      const dbConversions = (uomConversionsQuery.data?.data ?? []) as HppConversion[];
-      const suggestedConversions: HppConversion[] = ings.flatMap((l) => {
-        const c = l.uomConversion;
-        if (!l.ingredientId || !c?.factor || !(Number(c.factor) > 0)) return [];
-        const fromUomId = c.fromUomId || l.uomId;
-        const toUomId = c.toUomId || ingredientsById.get(l.ingredientId)?.purchaseUomId;
-        if (!fromUomId || !toUomId) return [];
-        return [{
-          ingredientId: l.ingredientId,
-          fromUomId,
-          toUomId,
-          conversionFactor: String(c.factor),
-        }];
-      });
-      return calculateClientHpp({
+    () =>
+      calculateClientHpp({
         ings: hppIngs,
         tools: hppTools,
         ingredientsById,
         toolsById,
-        conversions: [...dbConversions, ...suggestedConversions],
+        conversions: (uomConversionsQuery.data?.data ?? []) as HppConversion[],
         laborRatePerHour,
         difficulty,
         estimatedLaborMinutes: Number(minutes) || 0,
         riskBufferPercentage: riskBufferDecimal,
-      });
-    },
+      }),
     [
-      ings,
       hppIngs,
       hppTools,
       ingredientsById,
@@ -487,6 +515,10 @@ function RecipeForm() {
       toast.error("Resep lengkap wajib punya bahan, jumlah, dan langkah");
       return;
     }
+    if (validIngs.some((l) => Number(l.standardReferencePrice) > 0 && !(Number(l.standardPurchaseQty ?? 1) > 0))) {
+      toast.error("Isi kemasan untuk harga bahan harus lebih dari 0");
+      return;
+    }
 
     const targetMarginPct = Math.min(0.99, Math.max(0, (Number(targetMargin) || 0) / 100));
     const payload = {
@@ -506,7 +538,14 @@ function RecipeForm() {
         ...(l.uomId ? { uomId: l.uomId } : {}),
         ...(l.uomSymbol ? { uomSymbol: l.uomSymbol } : {}),
         notes: l.notes || null,
-        ...(l.standardReferencePrice ? { standardReferencePrice: String(Number(l.standardReferencePrice)) } : {}),
+        ...(Number(l.standardReferencePrice) > 0
+          ? {
+              standardReferencePrice: String(
+                Number(l.standardReferencePrice) / Math.max(1e-9, Number(l.standardPurchaseQty ?? 1)),
+              ),
+              standardPurchaseQty: String(Number(l.standardPurchaseQty ?? 1)),
+            }
+          : {}),
         ...(l.uomConversion?.factor && Number(l.uomConversion.factor) > 0
           ? {
               uomConversion: {

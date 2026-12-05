@@ -29,6 +29,9 @@ export type IngLine = {
   isNew?: boolean;
   aiConfidence?: "high" | "medium" | "low";
   standardReferencePrice?: string;
+  standardPurchaseQty?: string;
+  purchaseUomId?: string;
+  purchaseUomSymbol?: string;
   uomConversion?: IngLineConversion;
 };
 
@@ -350,19 +353,34 @@ export function RecipeIngredientsSection({
               {/* Baris 3: Harga Referensi & Catatan sejajar (disembunyikan saat Mode Ringkas) */}
               {!compactMode &&
                 (l.isNew ? (
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className={microLabelCls}>Est. Harga Beli</label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="Rp 0"
-                        value={formatRupiah(l.standardReferencePrice)}
-                        onChange={(e) =>
-                          updateLine(l.key, { standardReferencePrice: parseRupiahInput(e.target.value) } as any)
-                        }
-                        className={compactInputCls}
-                      />
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className={microLabelCls}>Est. Harga Beli (kemasan)</label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="Rp 0"
+                          value={formatRupiah(l.standardReferencePrice)}
+                          onChange={(e) =>
+                            updateLine(l.key, { standardReferencePrice: parseRupiahInput(e.target.value) })
+                          }
+                          className={compactInputCls}
+                        />
+                      </div>
+                      <div>
+                        <label className={microLabelCls}>
+                          Isi kemasan ({l.purchaseUomSymbol || l.uomSymbol || "satuan"})
+                        </label>
+                        <input
+                          type="number"
+                          min="0.001"
+                          step="any"
+                          value={l.standardPurchaseQty ?? "1"}
+                          onChange={(e) => updateLine(l.key, { standardPurchaseQty: e.target.value })}
+                          className={compactInputCls}
+                        />
+                      </div>
                     </div>
                     <div>
                       <label className={microLabelCls}>Catatan / Grup</label>

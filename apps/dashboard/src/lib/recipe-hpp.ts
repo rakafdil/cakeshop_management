@@ -7,13 +7,24 @@ export const COMPLEXITY_MULTIPLIER: Record<number, number> = {
 };
 
 export type HppIngredientLine = {
-  ingredientId: string;
+  ingredientId?: string;
+  key?: string;
   quantity: number | string;
-  uomId: string;
+  uomId?: string;
+  purchaseUomId?: string | null;
+  standardReferencePrice?: string | number | null;
+  standardPurchaseQty?: string | number | null;
+  uomConversion?: {
+    fromUomId?: string;
+    toUomId?: string;
+    factor: string | number;
+  };
 };
 
 export type HppToolLine = {
-  toolId: string;
+  toolId?: string;
+  purchaseCost?: string | number | null;
+  usefulLife?: string | number | null;
   quantity: number | string;
 };
 
@@ -73,7 +84,7 @@ export function convertQtyClient(
 
 /**
  * Client-side HPP preview. Must stay aligned with server recipe.service calculateHpp.
- * - material: sum(qtyInPurchaseUom * standardReferencePrice), conversion ingredient-specific -> global -> inverse
+ * - material: sum(qtyInPurchaseUom * standardReferencePrice); draft prices are normalized by pack quantity
  * - labor: (minutes/60) * ratePerHour
  * - tool depreciation: sum(purchaseCost/usefulLife * qty)
  * - complexityMultiplier applied to labor only (1.0/1.1/1.2/1.35/1.5)
@@ -91,26 +102,45 @@ export function calculateClientHpp(params: {
   riskBufferPercentage: number; // decimal 0..1
 }): ClientHppBreakdown {
   const materialCost = params.ings.reduce((sum, l) => {
-    if (!l.ingredientId || !(Number(l.quantity) > 0)) return sum;
-    const ing = params.ingredientsById.get(l.ingredientId);
-    if (!ing?.purchaseUomId) return sum;
-    const fromUomId = l.uomId || ing.purchaseUomId;
+    if (!(Number(l.quantity) > 0)) return sum;
+    const lineId = l.ingredientId || l.key;
+    const ing = lineId ? params.ingredientsById.get(lineId) : undefined;
+    const purchaseUomId = ing?.purchaseUomId || l.uomConversion?.toUomId || l.purchaseUomId;
+    if (!purchaseUomId) return sum;
+    const fromUomId = l.uomId || purchaseUomId;
+    const lineConversion =
+      lineId && l.uomConversion?.factor && Number(l.uomConversion.factor) > 0
+        ? [
+            {
+              ingredientId: lineId,
+              fromUomId: l.uomConversion.fromUomId || fromUomId,
+              toUomId: l.uomConversion.toUomId || purchaseUomId,
+              conversionFactor: l.uomConversion.factor,
+            },
+          ]
+        : [];
     const qtyInPurchase = convertQtyClient(
       Number(l.quantity),
       fromUomId,
-      ing.purchaseUomId,
-      ing.id,
-      params.conversions,
+      purchaseUomId,
+      lineId || "",
+      [...params.conversions, ...lineConversion],
     );
-    return sum + qtyInPurchase * toNum(ing.standardReferencePrice, 0);
+    const price = ing?.standardReferencePrice ?? l.standardReferencePrice;
+    const enteredPurchaseQty = toNum(l.standardPurchaseQty, 1);
+    const purchaseQty = enteredPurchaseQty > 0 ? enteredPurchaseQty : 1;
+    const referencePrice = ing?.standardReferencePrice != null
+      ? toNum(ing.standardReferencePrice, 0)
+      : toNum(price, 0) / purchaseQty;
+    return sum + qtyInPurchase * referencePrice;
   }, 0);
 
   const laborCost = (params.estimatedLaborMinutes / 60) * params.laborRatePerHour;
   const toolDepreciation = params.tools.reduce((sum, t) => {
-    if (!t.toolId) return sum;
-    const tool = params.toolsById.get(t.toolId);
-    if (!tool) return sum;
-    const cpu = toNum(tool.purchaseCost, 0) / Math.max(1e-9, toNum(tool.usefulLife, 1));
+    const tool = t.toolId ? params.toolsById.get(t.toolId) : undefined;
+    const purchaseCost = tool?.purchaseCost ?? t.purchaseCost;
+    const usefulLife = tool?.usefulLife ?? t.usefulLife;
+    const cpu = toNum(purchaseCost, 0) / Math.max(1e-9, toNum(usefulLife, 1));
     return sum + cpu * Math.max(1, toNum(t.quantity, 1));
   }, 0);
 

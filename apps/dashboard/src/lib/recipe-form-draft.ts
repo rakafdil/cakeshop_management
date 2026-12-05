@@ -20,6 +20,9 @@ export type RecipeFormDraftIng = {
   notes: string;
   isNew?: boolean;
   standardReferencePrice?: string;
+  standardPurchaseQty?: string;
+  purchaseUomId?: string;
+  purchaseUomSymbol?: string;
   uomConversion?: RecipeFormDraftIngConversion;
 };
 

@@ -62,6 +62,59 @@ describe("calculateClientHpp (live preview)", () => {
     expect(r.hpp).toBe(1_137_400);
   });
 
+  it("menghitung bahan AI baru dari harga kemasan dan jumlah satuan beli", () => {
+    const r = calculateClientHpp({
+      ...base,
+      ings: [
+        {
+          key: "draft-butter",
+          quantity: "500",
+          uomId: "uom-g",
+          purchaseUomId: "uom-g",
+          standardReferencePrice: "96500",
+          standardPurchaseQty: "1000",
+        },
+      ],
+      ingredientsById: new Map(),
+    });
+
+    expect(r.materialCost).toBe(48_250);
+  });
+
+  it("mengonversi satuan resep ke satuan harga untuk bahan AI baru", () => {
+    const r = calculateClientHpp({
+      ...base,
+      ings: [
+        {
+          key: "draft-milk",
+          quantity: "2",
+          uomId: "uom-tbsp",
+          purchaseUomId: "uom-ml",
+          standardReferencePrice: "3000",
+          standardPurchaseQty: "100",
+          uomConversion: {
+            fromUomId: "uom-tbsp",
+            toUomId: "uom-ml",
+            factor: "15",
+          },
+        },
+      ],
+      ingredientsById: new Map(),
+    });
+
+    expect(r.materialCost).toBe(900);
+  });
+
+  it("menghitung depresiasi alat AI baru yang belum memiliki ID master", () => {
+    const r = calculateClientHpp({
+      ...base,
+      tools: [{ purchaseCost: "1200000", usefulLife: "36", quantity: 2 }],
+      toolsById: new Map(),
+    });
+
+    expect(r.toolDepreciation).toBeCloseTo(66_666.6667, 4);
+  });
+
   it("mengonversi UOM bahan (kg -> g) lewat uom_conversion", () => {
     const r = calculateClientHpp({
       ...base,
